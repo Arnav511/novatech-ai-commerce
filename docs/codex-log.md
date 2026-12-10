@@ -1,5 +1,15 @@
 # Codex evidence
 
+## 10 December 2026 · M2 implementation and verification
+
+**Objective and plan.** Starting at 7614867, review C1–C6, S2–S5, Q1, Q3 and Q7, isolate local PostgreSQL, migrate the six catalog tables, publish six synthetic products and prove same-SKU reads and rollback. Reviewed repository documents, source, tests and owner WebP. Recorded visual decisions in docs/design/ui-ux-design.md without changing the shell.
+
+**Observed work.** Used Git and PowerShell inspection, image viewing, package installation, patch editing, migration generation, PostgreSQL tools, Vitest and Playwright. Active model, effort and selection rationale were not observable. Changed package files, .env.example, AGENTS.md, drizzle.config.ts, drizzle/, catalog/six.ts, public/products/placeholder.svg, scripts/catalog.ts, src/domain/catalog.ts, src/services/catalog.ts, src/server/db/ and catalog and connectivity tests. Promoted pg 8.23.1 to runtime. Installed pinned drizzle-orm 0.45.4, drizzle-kit 0.31.11 and tsx 4.23.15.
+
+**Decisions.** Stable source-derived UUIDs, bigint paise, typed relational facts and a shared product or SKU predicate. Drizzle Kit initially failed serializing a bigint default. Changed the revision default to SQL 1 and regenerated with drizzle-kit generate --name=catalog. Added cycle and leaf checks in migration SQL. The small catalog selects matching rows in SQL then groups and sorts in memory. The importer accepts only the project placeholder and fixed M2 dictionaries. No full-text interface, customer data or later milestone tables.
+
+**Verification.** No server responded on 5432. Used initdb, pg_ctl and createdb on temporary loopback clusters at 55441 with separate shopping_dev and shopping_test databases. npm.cmd run db:migrate and two db:seed runs succeeded. Test setup migrated the fresh test database. npm.cmd run test:db passed six tests including reimport, price revision isolation, transaction rollback and same-SKU filtering. Stopped both clusters. No persistent service configured. An earlier sandboxed standalone tsc invocation stalled. The subsequent npm.cmd ci --prefer-offline --no-audit --no-fund and npm.cmd run check with PW_CHANNEL=msedge passed lint, type generation, strict type checks, 11 unit tests, production build and two viewport smoke tests including axe. npm warned about legacy esbuild-kit dependencies and the known ESLint 9 support issue. Remote CI and full release verification remain pending.
+
 ## 9 December 2026 · Planning and Design handoff to M1
 
 **Objective and traceability.** Establish a reproducible local shell and check pipeline for S1, Q1, Q3 and Q7. These checks cover the foundation only. Product behavior and full release gates remain future work.
