@@ -5,6 +5,7 @@ import type { Database } from "./connection";
 import { categories, definitions, facts, media, products, variants } from "./schema";
 
 const filter = z.strictObject({
+  purpose: z.string().max(60).optional(),
   category: z.string().max(80).optional(),
   minPaise: z.bigint().nonnegative().optional(),
   maxPaise: z.bigint().nonnegative().optional(),
@@ -41,6 +42,7 @@ export function catalog(db: Database) {
         throw new Error("Invalid price range");
       }
       const predicates = [eq(products.status,"published"),eq(variants.active,true),eq(categories.active,true)];
+      if (input.purpose) predicates.push(sql`${input.purpose} = any(${products.useCases})`);
       if (category) predicates.push(sql`${products.categoryId} in (
         with recursive tree as (
           select id from category where slug = ${category} and active

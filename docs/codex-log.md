@@ -1,5 +1,23 @@
 # Codex evidence
 
+**M3.1 follow-up verification · 10 December 2026.** The first dedicated development screenshot test timed out waiting for lazy images offscreen. Enabled eager loading in the capture harness only. Lint, type checking and PW_VISUAL=1 npm run test:e2e then passed. Reviewed 18 PNGs under review/m3.1 including five viewport widths, three full pages, manual showcases, desktop/mobile menus, focus, hover, scroll and both glow states. Verified unchanged dock geometry and no page overflow at tested sizes. Local screenshots and owner references are excluded from the checkpoint. Visual approval remains with the owner.
+
+## 10 December 2026 · M3.1 implementation and verification
+
+**Scope and capabilities.** S1, S2, Q1, Q3, Q7. Used local file and Git inspection, actual reference image viewing, built-in ImageGen, WebP preparation, TypeScript and CSS edits, PostgreSQL tools, Playwright Edge screenshots and axe. Actual Codex model, effort and selection rationale were not observable. The planning entry below preceded edits.
+
+**Changes.** App layout, homepage and features/store share navigation, category records, input state and the fixed dock. Added a minimal products destination and bound use-case predicate in the server repository. Added global tokens, CSS perspective and motion, seven provisional WebPs, lucide-react 1.89.0, browser checks, CI database setup and design notes. Next dev appended local framework guidance to AGENTS.md. No API calls for shopping, microphone access, sidebar or later sections.
+
+**Environment.** No permanent server was listening on the default port. Created a separate password-protected PostgreSQL 17 cluster under LocalAppData/NovaTech-M3-PG17 on loopback 55443. Separate shopping_dev and shopping_test databases share a local role. Credentials stay in ignored .env.local. Applied db:migrate and db:seed. After interruption the local cluster needed restarting. Sandbox EACCES and Edge launch restrictions required outside-sandbox local verification.
+
+**Visual review.** Compared the reference against desktop, tablet, phone, menu, dock and showcase captures. Preserved the large italic gradient heading and right-hand illuminated stage. Moved the planet below the mobile copy, darkened the backdrop behind products and shortened the desktop hero and dock to expose categories. The stage uses a single raster per showcase, with residual transparency, a Next development aspect-ratio warning and less spatial detail than dedicated 3D models. Lighting in the artwork remains when CSS glow is off. No frame-rate benchmark or manual screen-reader audit.
+
+**Production checks.** Initial navigation passed but axe flagged a missing mobile Shop name and mismatched AI labels. Added a stable Shop name and let disabled AI buttons expose their visible text. npm ci, 6 integration tests using the isolated test URL, npm run check (lint, type checking, 11 unit tests, production build and 4 Edge desktop/mobile tests including serious/critical axe checks) passed locally. No glow labels in 12 production JS files. Remote CI remains unverified.
+
+## 10 December 2026 · M3.1 plan before implementation
+
+S1, S2, Q1, Q3, Q7. Inspected the approved WebP, project documents, M2 repository and dependencies. Preserve the transparent header, left gradient headline, right glass platform and planetary lighting. Only the synthetic placeholder exists as a standalone asset. Prepare provisional isolated renders, separate CSS atmosphere and reusable navigation, showcase, tile and shared entry components. Use CSS motion and Lucide icons. Stack hero and scroll categories on small screens. Verify database destinations, keyboard and touch, reduced motion, build boundaries and axe. Compare five viewport captures, menu, focus, scroll and glow states before refinement.
+
 ## 10 December 2026 · M2 implementation and verification
 
 **Objective and plan.** Starting at 7614867, review C1–C6, S2–S5, Q1, Q3 and Q7, isolate local PostgreSQL, migrate the six catalog tables, publish six synthetic products and prove same-SKU reads and rollback. Reviewed repository documents, source, tests and owner WebP. Recorded visual decisions in docs/design/ui-ux-design.md without changing the shell.

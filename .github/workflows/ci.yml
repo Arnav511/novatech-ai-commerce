@@ -4,6 +4,8 @@ permissions:
   contents: read
 jobs:
   verify:
+    env:
+      DATABASE_URL: postgresql://postgres:test_only@127.0.0.1:5432/shopping_dev
     runs-on: ubuntu-latest
     timeout-minutes: 20
     services:
@@ -27,6 +29,10 @@ jobs:
       - run: npm install --global npm@11.13.0
       - run: npm ci
       - run: npx playwright install --with-deps chromium
+      - run: createdb -h 127.0.0.1 -U postgres shopping_dev
+        env:
+          PGPASSWORD: test_only
+      - run: npm run db:migrate && npm run db:seed
       - run: npm run check
       - run: npm run test:db
         env:
