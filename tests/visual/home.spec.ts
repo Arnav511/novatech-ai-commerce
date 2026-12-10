@@ -2,14 +2,19 @@ import { expect, test } from "@playwright/test";
 
 test("S1 Q3 visual states and development glow", async ({page}) => {
   test.setTimeout(120000);
+  const warnings: string[] = [];
+  page.on("console", message => {
+    if (/different aspect ratio|tree hydrated/i.test(message.text())) warnings.push(message.text());
+  });
   await page.goto("/");
   await page.addStyleTag({content:"nextjs-portal{display:none!important}"});
   const capture = async (name:string, fullPage=false) => {
     await page.evaluate(() => Promise.all(Array.from(document.images, image => {
-      image.loading = "eager";
-      return image.decode();
+      const preload = new Image();
+      preload.src = image.currentSrc || image.src;
+      return preload.decode();
     })));
-    await page.screenshot({path:"review/m3.1/"+name+".png", fullPage, animations:"disabled"});
+    await page.screenshot({path:"review/m3.1/refined/"+name+".png", fullPage, animations:"disabled"});
   };
   const menu = page.getByRole("button",{name:"Shop",exact:true});
   for (const [width,height] of [[1920,1080],[1440,900],[1280,800],[768,1024],[390,844]]) {
@@ -18,6 +23,10 @@ test("S1 Q3 visual states and development glow", async ({page}) => {
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
     await capture("home-"+width);
     if(width>=1280) await capture("full-"+width,true);
+    await page.evaluate(()=>window.scrollTo(0,document.body.scrollHeight));
+    const bottom = await page.locator(".purpose").last().evaluate(el=>el.getBoundingClientRect().bottom);
+    expect(bottom).toBeLessThan(await page.locator(".dock").evaluate(el=>el.getBoundingClientRect().top));
+    await page.evaluate(()=>window.scrollTo(0,0));
     if(width===1440 || width===390){
       await menu.click();
       await capture("menu-"+width);
@@ -50,4 +59,5 @@ test("S1 Q3 visual states and development glow", async ({page}) => {
   await page.evaluate(()=>window.scrollTo(0,document.body.scrollHeight));
   await expect(page.locator("header")).toHaveClass(/scrolled/);
   await capture("scrolled");
+  expect(warnings).toEqual([]);
 });

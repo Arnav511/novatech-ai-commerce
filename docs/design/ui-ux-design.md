@@ -6,7 +6,9 @@ Allow manual hero switching and direct category navigation from tiles. Replace t
 
 A separate virtual PC building workspace belongs to a later release, entered by explicit AI request or an accepted suggestion. Reference content does not add V0.1 features. M2 leaves the homepage untouched.
 
-## M3.1 · visual checkpoint awaiting owner review
+## M3.1 · direction approved, refinements awaiting owner review
+
+11 December 2026. Preserve the approved hero, palette, typography, strong glow and floating bar from eb8b8c2. Keep the asymmetric purpose grid. The owner requires five distinct images in a future asset pass, one each for Gaming, Coding, Studying, Productivity and Content creation. No asset replacement in this refinement. New review captures go under review/m3.1/refined.
 
 The provisional NovaTech identity uses system typography with a skewed gradient display face. In src/app/globals.css the root tokens control navy, glass, neon rim and shadow, spacing, easing, header and dock. The environment, product illustrations and React controls are separate layers. The hero stacks on phones, categories scroll horizontally and the bottom entry uses two rows. CSS perspective and brief motion simulate depth. Reduced motion removes transforms and transitions. The development glow switch suppresses decorative CSS light, leaving focus, selected states and light embedded in artwork intact.
 

@@ -1,5 +1,11 @@
 # Codex evidence
 
+## 11 December 2026 · Owner refinement of eb8b8c2
+
+S1, S2, Q3. Grouped desktop links, added translucent reflections and inset highlights, separated tile imagery and replaced the opaque selected fill. Used Next Image fill with cover for the stage and contain for previews. No artwork or dependencies changed. Recorded five future purpose images in the design notes.
+
+Used local source inspection, patches, PostgreSQL and Edge screenshots. Model and effort unavailable. npm run check passed lint, types, 11 unit tests, build and four browser tests with axe. Six isolated PostgreSQL tests passed. The capture harness changed lazy loading before hydration. Replaced that mutation with detached preloads and reran lint, types and the visual project successfully without aspect-ratio or hydration warnings. Verified final tile clearance above the fixed bar at five widths, stable glow toggle geometry and inspected desktop, phone and scrolled captures under review/m3.1/refined. Remote CI and physical devices unverified.
+
 **M3.1 follow-up verification · 10 December 2026.** The first dedicated development screenshot test timed out waiting for lazy images offscreen. Enabled eager loading in the capture harness only. Lint, type checking and PW_VISUAL=1 npm run test:e2e then passed. Reviewed 18 PNGs under review/m3.1 including five viewport widths, three full pages, manual showcases, desktop/mobile menus, focus, hover, scroll and both glow states. Verified unchanged dock geometry and no page overflow at tested sizes. Local screenshots and owner references are excluded from the checkpoint. Visual approval remains with the owner.
 
 ## 10 December 2026 · M3.1 implementation and verification

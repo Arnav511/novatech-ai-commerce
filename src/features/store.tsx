@@ -22,7 +22,7 @@ const Store = createContext<{categories:Category[]; query:string; change:(s:stri
 });
 
 function Art({index}:{index:number}) {
-  return <Image unoptimized alt="" width={627} height={416} src={`/show-${index}.webp`} className="art" />;
+  return <span className="art"><Image unoptimized alt="" fill src={`/show-${index}.webp`} /></span>;
 }
 
 function Categories({close}:{close?:()=>void}) {
@@ -119,7 +119,7 @@ export function Home() {
         <p className="lede">{copy}</p>
       </div>
       <div className="scene" key={index} onPointerMove={tilt} onPointerLeave={reset}>
-        <Image priority unoptimized alt={scenes[index][0]+" showcase illustration"} src={`/show-${index}.webp`} width={627} height={416}/>
+        <Image priority unoptimized fill alt={scenes[index][0]+" showcase illustration"} src={`/show-${index}.webp`}/>
       </div>
       <div className="switches">{scenes.map(([label],i)=>
         <button key={label} aria-pressed={i===index} onClick={()=>select(i)}>{label}</button>)}</div>
