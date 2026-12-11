@@ -8,6 +8,7 @@ playwright-report/
 test-results/
 coverage/
 review/m3.1/
+review/m3.2/
 *.log
 *.pem
 *.key

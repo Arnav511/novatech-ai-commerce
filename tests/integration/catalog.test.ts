@@ -42,6 +42,17 @@ test("S2–S5 price and facets apply to one sellable SKU", async () => {
   expect((await repo.list({facets:{weight:[60]}}))[0].sku).toBe("MS-SWIFT");
 });
 
+test("S2 S3 S5 keyword, relevance and variant-qualified display order", async () => {
+  expect((await repo.list({q:" ONLINE study "})).map(p=>p.name)).toEqual(["Classroom Talk"]);
+  expect(await repo.list({q:"%"})).toEqual([]);
+  expect((await repo.list({q:"demo k75"})).map(p=>p.name)).toEqual(["Orbit 75"]);
+  expect((await repo.list({q:"orbit",sort:"relevance"}))[0].matchingSkus).toEqual(["KB-BLUE","KB-BLACK","KB-RED"]);
+  const sold = await repo.list({category:"keyboards",inStock:false});
+  expect(sold.map(p=>[p.sku,p.pricePaise,p.matchingSkus])).toEqual([["KB-RED",299900n,["KB-RED"]]]);
+  const byName = await repo.list({sort:"nameDesc"});
+  expect(byName.map(p=>p.name)).toEqual(["Swift 60","Orbit 75","Ledger Full","Desk Glide","Classroom Talk","Transit 40"]);
+});
+
 test("C2 C5 a price change increments only its own revision", async () => {
   const [keyboard] = await repo.list({facets:{layout:["75%"]}});
   const original = (await repo.detail(keyboard.id))!.options;

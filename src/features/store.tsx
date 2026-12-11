@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import Image from "next/image";
+import { usePathname, useSearchParams } from "next/navigation";
 import { useState, useEffect, useRef, createContext, useContext } from "react";
 import { ArrowUpRight, ChevronDown, Compass, Menu, Mic, Search, Sparkles, X, CircleUserRound, Layers } from "lucide-react";
 
@@ -79,15 +80,21 @@ function Header() {
 
 function Entry({dock=false}:{dock?:boolean}) {
   const {query,change,categories}=useContext(Store);
+  const params=useSearchParams();
+  const browsing=usePathname()==="/products";
   const match=categories.find(c=>c.name.toLowerCase()===query.trim().toLowerCase());
   return <form className={dock?"entry dock":"entry inline-entry"} action="/products">
+    {browsing && [...params.entries()].filter(([key])=>key!=="q" &&
+      !(match && (key==="category" || key.startsWith("f."))) &&
+      !(key==="sort" && params.get("sort")==="relevance" && (match || !query.trim())))
+      .map(([k,v],i)=><input key={i} type="hidden" name={k} value={v}/>)}
     <Sparkles className="spark"/>
     {dock && <div className="modes">
       <button type="button" disabled title="AI guide unavailable"><CircleUserRound/>Guide</button>
       <button type="button" aria-pressed="true" onClick={()=>document.getElementById("dock-input")?.focus()}><Compass/>Explore</button>
     </div>}
     <input id={dock?"dock-input":"hero-input"} name={match?undefined:"q"} value={query}
-      onChange={e=>change(e.target.value)} maxLength={80} aria-label={dock?"Search by name":"Find products by name"}
+      onChange={e=>change(e.target.value)} maxLength={160} aria-label={dock?"Search by name":"Find products by name"}
       placeholder={dock?"Explore products by name…":"Search the catalog…"} />
     {match && <input type="hidden" name="category" value={match.slug}/>}
     <button type="button" aria-label="Microphone unavailable" disabled><Mic size={20}/></button>
@@ -97,9 +104,15 @@ function Entry({dock=false}:{dock?:boolean}) {
 }
 
 export function Frame({categories,children}:{categories:Category[];children:React.ReactNode}) {
-  const [query,change]=useState("");
+  const urlQuery=useSearchParams().get("q")??"";
+  const [lastUrl,setLastUrl]=useState(urlQuery);
+  const [query,change]=useState(urlQuery);
+  if (urlQuery!==lastUrl) {setLastUrl(urlQuery);change(urlQuery);}
   return <Store.Provider value={{categories,query,change}}>
-    <Header/>{children}<Entry dock/>
+    <a className="skip-link" href="#content">Skip to content</a>
+    <Header/>{children}<footer className="wrap site-footer"><strong>NovaTech</strong>
+      <Link href="/">Home</Link><Link href="/products">All products</Link><Link href="/#purpose">Shop by Purpose</Link>
+    </footer><Entry dock/>
     {process.env.NODE_ENV==="development" && <button className="dev" onClick={e=>{
       const off=document.documentElement.toggleAttribute("data-no-glow");
       e.currentTarget.textContent=off?"Glow off":"Glow on";
@@ -107,11 +120,11 @@ export function Frame({categories,children}:{categories:Category[];children:Reac
   </Store.Provider>;
 }
 
-export function Home() {
+export function Home({children}:{children:React.ReactNode}) {
   const {categories}=useContext(Store);
   const [index,select]=useState(0);
   const [,first,second,copy]=scenes[index];
-  return <main className="wrap home">
+  return <main id="content" className="wrap home">
     <section className="hero" aria-label="Featured showcases">
       <div className="intro" aria-live="polite">
         <p className="eyebrow">The AI-first electronics destination</p>
@@ -136,5 +149,6 @@ export function Home() {
           <Art index={art}/><strong>{title}</strong><ArrowUpRight/>
         </Link>)}</div>
     </section>
+    {children}
   </main>;
 }

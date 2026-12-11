@@ -30,3 +30,13 @@ The owner WebP remains an untracked benchmark. No pixels from the page were embe
 | Logo and character | Final scalable SVG brand mark. Reserve the selected silver-haired figurine for a later approved overlay asset (transparent 1200×1600 WebP or source model). No substitute character. |
 
 Review PNGs are local under review/m3.1. Use PW_VISUAL=1 and PW_CHANNEL=msedge with npm run test:e2e to refresh them against the development server. Unset PW_VISUAL for production tests. Full-page screenshots retain the fixed dock at its initial viewport position. Inspect scrolled.png for the lower composition.
+
+## M3.2 · Discovery and inspection · 11 December 2026
+
+The accepted M3.1 hero, purpose artwork and search controls anchor the storefront. Below the purpose grid, Featured Products uses a horizontally scrollable rail of six database-backed products. The footer links to Home, All products and Shop by Purpose. The rail and listing share one product card with a whole-card link, technical summary, stock status and exact INR formatting. Multiple qualifying options carry a “From” price. Until product photography is approved, each seeded placeholder uses a labeled Lucide category illustration. The artwork describes the category and stays neutral when a shopper changes colour.
+
+The listing combines contextual titles, category shortcuts, removable filters and result counts. Desktop filters can collapse to give the grid more room. Mobile filters open in a native modal drawer. Keyword and deterministic purpose searches share this destination. An empty purpose such as Content creation has an explicit recovery link. The URL carries the current constraints, and switching category removes incompatible facet selections.
+
+Inspecting a card opens a glass dialog over the browsing surface. A close control stays visible while the detail content scrolls. Overview and Specifications are always readable sections. Changing a variant updates the SKU, price, stock, applicable media, specifications and share URL. A direct visit uses the same detail content in the normal page layout. Browser history restores the browsing context. Native modal layering keeps the dock and future assistant mount behind inspection. Reduced-motion preferences bypass the scale transition.
+
+The local review set lives in `review/m3.2/`. The desktop viewport is 1280 × 800 and the mobile viewport is 360 × 800. The full listing captures include the fixed dock in its viewport position. Product-specific photography, five distinct purpose images, advanced shared-layout motion and the owner-led search-bar refinement remain future asset and design work.

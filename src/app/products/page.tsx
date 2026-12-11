@@ -1,28 +1,43 @@
+import Link from "next/link";
 import { catalog } from "@/server/db/catalog";
 import { database } from "@/server/db/connection";
-import Link from "next/link";
+import { parseDiscovery, purposeNames, queryParams, sortNames, type RawQuery } from "@/domain/discovery";
+import { ProductCard } from "@/features/catalog/product-card";
+import { ActiveFilters, categoryHref, Filters, HiddenFields } from "@/features/catalog/filters";
+import { FilterPanel } from "@/features/catalog/filter-panel";
 
-export default async function Products({searchParams}: {
-  searchParams: Promise<{ category?: string; purpose?: string; q?: string }>
-}) {
-  const { category, purpose, q } = await searchParams;
-  const db = catalog(database());
-  const names = await db.categories();
-  const categoryName = names.find(c => c.slug === category)?.name;
-  const query = typeof q === "string" ? q.trim().toLowerCase().slice(0,80) : "";
-  const rows = await db.list({
-    category: typeof category === "string" ? category.slice(0,80) : undefined,
-    purpose: typeof purpose === "string" ? purpose.slice(0,60) : undefined,
-  });
-  const matches = rows.filter(p => p.name.toLowerCase().includes(query));
-  return <main className="wrap results">
-    <Link href="/">← Home</Link>
-    <h1>{categoryName || purpose || "All Products"}</h1>
-    <p>Synthetic demonstration catalog</p>
-    {matches.map(p => <article key={p.id} className="glass">
-      <strong>{p.name}</strong> · {p.sku} · ₹{String(p.pricePaise / 100n)}.{String(p.pricePaise % 100n).padStart(2,"0")}
-      {!p.stock && " · Sold out"}
-    </article>)}
-    {!matches.length && <p>No matching products yet. <Link href="/products">Browse all products</Link></p>}
+export default async function Products({searchParams}:{searchParams:Promise<RawQuery>}) {
+  const params=queryParams(await searchParams);
+  const repo=catalog(database());
+  const categories=await repo.categories();
+  let input;
+  try { input=parseDiscovery(params,categories.map(c=>c.slug)); }
+  catch(error) {return <main className="wrap discovery" id="content"><h1>Check your filters</h1>
+    <p role="alert">{error instanceof Error?error.message:"Invalid filters."}</p>
+    <ActiveFilters params={params}/><Link href="/products">Browse all products</Link></main>;}
+  const products=await repo.list(input);
+  const category=categories.find(c=>c.slug===input.category);
+  const title=input.q ? "Results for “"+input.q+"”" : category?.name || purposeNames[input.purpose] || "All Products";
+  return <main className="wrap discovery" id="content">
+    <div className="crumb"><Link href="/">Home</Link> / <Link href="/products">Catalog</Link>{category && " / "+category.name}</div>
+    <div className="section-line"><div><h1>{title}</h1><p>Synthetic demonstration catalog</p></div></div>
+    <div className="chip-row scopes" aria-label="Categories">
+      {[{slug:"",name:"All products"},...categories.filter(c=>c.parentId)].map(c=><Link key={c.slug}
+        className="chip" aria-current={c.slug===input.category?"page":undefined} href={categoryHref(params,c.slug)}>{c.name}</Link>)}
+    </div>
+    {Object.keys(input.facets).length>0 && <p className="muted">Changing category clears category-specific filters.</p>}
+    <ActiveFilters params={params}/>
+    <div className="browse-layout">
+      <FilterPanel key={params.toString()}><Filters params={params}/></FilterPanel>
+      <section className="result-set" aria-label="Matching products">
+        <div className="result-toolbar"><strong aria-live="polite">{products.length} {products.length===1?"product":"products"}</strong>
+          <form action="/products"><HiddenFields params={params} except={["sort"]}/>
+            <label><span className="sr-only">Sort products</span><select name="sort" defaultValue={input.sort}>{Object.entries(sortNames)
+              .filter(([k])=>k!=="relevance"||input.q).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
+            <button className="control">Sort</button></form></div>
+        {products.length ? <div className="product-grid">{products.map(p=><ProductCard key={p.id} product={p} params={params}/>)}</div>
+        : <div className="empty glass"><h2>No matching products</h2><p>Try a different keyword or remove a filter.</p><Link href="/products">Browse all products →</Link></div>}
+      </section>
+    </div>
   </main>;
 }

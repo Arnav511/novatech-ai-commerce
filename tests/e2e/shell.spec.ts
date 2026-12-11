@@ -28,5 +28,7 @@ test("S1 S2 category and purpose destinations", async ({page})=>{
   await expect(page.locator("article")).toHaveCount(2);
   await page.goto("/");
   await page.getByRole("link",{name:"Coding"}).click();
+  await expect(page).toHaveURL(/purpose=programming/);
+  await expect(page.locator("article")).toHaveCount(1);
   await expect(page.locator("article")).toContainText("Orbit 75");
 });

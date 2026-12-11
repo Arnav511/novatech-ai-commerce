@@ -1,0 +1,112 @@
+import {test,expect,type Page} from "@playwright/test";
+import AxeBuilder from "@axe-core/playwright";
+
+async function accessibility(page:Page) {
+  const {violations}=await new AxeBuilder({page}).analyze();
+  expect(violations.filter(v=>["critical","serious"].includes(v.impact??"")).map(v=>[v.id,v.nodes.map(n=>n.target)])).toEqual([]);
+}
+test("S1 S2 featured inspection preserves history, focus and scroll; shareable detail",async({page},info)=>{
+  const size=info.project.name;
+  await page.goto("/");
+  const feature=page.getByRole("heading",{name:"Featured Products"});
+  await feature.evaluate(el=>el.scrollIntoView({block:"start"}));
+  await expect(page.locator(".product-rail article")).toHaveCount(6);
+  const opener=page.locator(".product-rail a").first();
+  await opener.focus();
+  await page.screenshot({path:`review/m3.2/${size}-featured.png`});
+  const y=await page.evaluate(()=>scrollY);
+  await opener.press("Enter");
+  const dialog=page.getByRole("dialog",{name:"Product inspection"});
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole("button",{name:"Close product inspection"})).toBeFocused();
+  await expect(dialog.getByText("Not applicable")).toBeVisible();
+  await page.screenshot({path:`review/m3.2/${size}-inspection.png`});
+  await accessibility(page);
+  await page.keyboard.press("Shift+Tab");
+  expect(await dialog.evaluate(d=>d.contains(document.activeElement))).toBe(true);
+  const address=page.url();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(opener).toBeFocused();
+  expect(Math.abs(await page.evaluate(()=>scrollY)-y)).toBeLessThan(4);
+  await page.goForward();
+  await expect(dialog).toBeVisible();
+  await page.goBack();
+  await expect(dialog).toHaveCount(0);
+  await page.goto(address);
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole("heading",{name:"Classroom Talk"})).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("heading",{name:"Specifications"})).toBeVisible();
+  await page.goto("/products/unknown");
+  await expect(page.getByRole("heading",{name:"Product unavailable"})).toBeVisible();
+});
+
+test("S2–S5 scoped browsing, filters, sort and matching inspection",async({page},info)=>{
+  const size=info.project.name;
+  await page.goto("/products");
+  await expect(page.locator("article")).toHaveCount(6);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  await page.screenshot({path:`review/m3.2/${size}-listing.png`,fullPage:true});
+  await accessibility(page);
+  await page.getByLabel("Sort products").selectOption("priceDesc");
+  await page.getByRole("button",{name:"Sort",exact:true}).click();
+  await expect(page.locator("article").first()).toContainText("Orbit 75");
+  await expect(page.locator("article").last()).toContainText("Transit 40");
+  await page.locator(".scopes").getByRole("link",{name:"Keyboards"}).click();
+  await expect(page.getByRole("heading",{name:"Keyboards",exact:true})).toBeVisible();
+  if(size==="mobile") {
+    await page.getByRole("button",{name:"Filters",exact:true}).click();
+    await page.screenshot({path:"review/m3.2/mobile-filter-drawer.png"});
+    await accessibility(page);
+  }
+  const form=page.locator(".filter-form:visible");
+  await form.getByLabel("Maximum").fill("3500");
+  await form.getByLabel("blue",{exact:true}).check();
+  await form.getByRole("button",{name:"Apply filters"}).click();
+  await expect(page.locator("article")).toHaveCount(1);
+  await expect(page.getByRole("link",{name:"Remove Max ₹ · 3500"})).toBeVisible();
+  await expect(page.locator("article")).toContainText("₹3,299.50");
+  await page.locator(".applied").evaluate(el=>el.scrollIntoView({block:"start"}));
+  await page.screenshot({path:`review/m3.2/${size}-filtered.png`});
+  const listing=page.url();
+  await page.getByRole("link",{name:"Inspect Orbit 75"}).click();
+  const dialog=page.getByRole("dialog");
+  await expect(dialog.getByRole("radio")).toHaveCount(1);
+  await expect(dialog).toContainText("KB-BLUE");
+  await dialog.getByRole("button",{name:"Close product inspection"}).click();
+  await expect(page).toHaveURL(listing);
+  await page.getByRole("link",{name:"Remove Colour · blue"}).click();
+  await expect(page.locator("article")).toHaveCount(2);
+  await page.getByRole("link",{name:"Clear all",exact:true}).click();
+  await expect(page.locator("article")).toHaveCount(6);
+});
+
+test("S2 S3 keyword, variant change, empty and invalid state",async({page})=>{
+  await page.goto("/");
+  await page.locator("#hero-input").fill(" ONLINE classes ");
+  await page.locator("#hero-input").press("Enter");
+  await expect(page.locator("article")).toHaveCount(1);
+  await page.getByRole("link",{name:"Inspect Classroom Talk"}).click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.goBack();
+  await page.locator("#dock-input").fill("orbit");
+  await page.locator("#dock-input").press("Enter");
+  await page.getByRole("link",{name:"Inspect Orbit 75"}).click();
+  await page.getByRole("radio",{name:"red"}).check();
+  await expect(page.locator(".selected-terms")).toContainText("₹2,999.00");
+  await expect(page.locator(".selected-terms")).toContainText("Sold out");
+  await expect(page.locator("dd").filter({hasText:/^red$/})).toBeVisible();
+  const selected=page.url();
+  expect(new URL(selected).searchParams.get("sku")).toBe("KB-RED");
+  await page.goBack();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.goto(selected);
+  await expect(page.getByRole("radio",{name:"red"})).toBeChecked();
+  await page.goto("/products?q=nonsense");
+  await expect(page.getByRole("heading",{name:"No matching products"})).toBeVisible();
+  await page.goto("/products?category=keyboards&f.color=black&f.layout=75%25&maxPrice=3500");
+  await expect(page.getByRole("heading",{name:"No matching products"})).toBeVisible();
+  await page.goto("/products?minPrice=20&maxPrice=10");
+  await expect(page.getByRole("main").getByRole("alert")).toContainText("Minimum price");
+});
