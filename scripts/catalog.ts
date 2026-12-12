@@ -2,15 +2,21 @@ import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { six } from "../catalog/six";
 import { connect } from "../src/server/db/connection";
 import { publish } from "../src/services/catalog";
+import { purgeExpired } from "../src/services/cart";
 
 async function main() {
-  const db = connect("dev");
+  const command = process.argv[2];
+  const db = connect(command==="prepare-browser" ? "browser" : "dev");
   try {
-    const command = process.argv[2];
-    if (command === "migrate") await migrate(db, { migrationsFolder: "drizzle" });
+    if (command === "prepare-browser") {
+      await migrate(db, {migrationsFolder:"drizzle"});
+      await publish(db,six);
+    }
+    else if (command === "migrate") await migrate(db, { migrationsFolder: "drizzle" });
     else if (command === "seed") await publish(db, six);
+    else if (command === "purge-guests") await purgeExpired(db);
     else throw new Error("Unknown operation");
-    console.log(`${command} completed on shopping_dev`);
+    console.log(`${command} completed on ${command==="prepare-browser"?"shopping_test":"shopping_dev"}`);
   } finally { await db.$client.end(); }
 }
 

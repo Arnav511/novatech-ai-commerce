@@ -1,7 +1,7 @@
 import { sql } from "drizzle-orm";
 import {
   type AnyPgColumn, bigint, boolean, char, check, date, foreignKey, index,
-  integer, jsonb, numeric, pgTable, text, timestamp, unique, uniqueIndex, uuid,
+  integer, jsonb, numeric, pgTable, text, timestamp, unique, uniqueIndex, uuid, customType, primaryKey,
 } from "drizzle-orm/pg-core";
 
 const id = () => uuid("id").primaryKey();
@@ -108,4 +108,56 @@ export const media = pgTable("media", {
   uniqueIndex("shared_media").on(t.productId,t.position).where(sql`${t.variantId} is null`),
   uniqueIndex("option_media").on(t.variantId,t.position).where(sql`${t.variantId} is not null`),
   check("valid_media", sql`${t.position} >= 0 and length(trim(${t.alt})) > 0`),
+]);
+
+const digest = customType<{data:Buffer}>({ dataType: () => "bytea" });
+const instant = (name:string) => timestamp(name, {withTimezone:true}).notNull();
+
+export const guests = pgTable("guest", {
+  id: id().defaultRandom(),
+  tokenDigest: digest("token_digest").notNull().unique(),
+  createdAt: instant("created_at").defaultNow(),
+  lastActiveAt: instant("last_active_at").defaultNow(),
+  expiresAt: instant("expires_at").default(sql`now() + interval '720 hours'`),
+}, t => [
+  index("guest_expiry").on(t.expiresAt),
+  index("guest_creation").on(t.createdAt),
+  check("guest_lifetime", sql`${t.expiresAt} = ${t.lastActiveAt} + interval '720 hours'`),
+  check("guest_digest_length", sql`octet_length(${t.tokenDigest}) = 32`),
+]);
+
+export const carts = pgTable("cart", {
+  id: id().defaultRandom(),
+  guestId: uuid("guest_id").notNull().unique().references(()=>guests.id, {onDelete:"cascade"}),
+  revision: bigint("revision",{mode:"bigint"}).notNull().default(sql`0`),
+  updatedAt: instant("updated_at").defaultNow(),
+}, t=>[check("cart_revision",sql`${t.revision} >= 0`)]);
+
+const cartRef = () => uuid("cart_id").notNull().references(()=>carts.id, {onDelete:"cascade"});
+export const items = pgTable("item", {
+  cartId: cartRef(),
+  variantId: uuid("variant_id").notNull().references(()=>variants.id),
+  quantity: integer("quantity").notNull(),
+  seenPricePaise: bigint("seen_price_paise",{mode:"bigint"}).notNull(),
+  seenRevision: bigint("seen_revision",{mode:"bigint"}).notNull(),
+}, t=>[
+  primaryKey({columns:[t.cartId,t.variantId]}),
+  index("item_variant").on(t.variantId),
+  check("item_terms",sql`${t.quantity} > 0 and ${t.seenPricePaise} > 0 and ${t.seenRevision} > 0`),
+]);
+
+export const receipts = pgTable("receipt", {
+  id: id().defaultRandom(),
+  cartId: cartRef(),
+  requestKey: uuid("request_key").notNull(),
+  requestMac: digest("request_mac").notNull(),
+  kind: text("kind").notNull(),
+  outcome: jsonb("outcome").notNull(),
+  committedRevision: bigint("committed_revision",{mode:"bigint"}).notNull(),
+  createdAt: instant("created_at").defaultNow(),
+}, t=>[
+  unique("cart_operation").on(t.cartId,t.requestKey),
+  index("receipt_creation").on(t.createdAt),
+  check("receipt_kind",sql`${t.kind} in ('add','set','remove','clear','touch')`),
+  check("receipt_integrity",sql`${t.committedRevision} >= 0 and octet_length(${t.requestMac}) = 32`),
 ]);

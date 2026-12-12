@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { CartButton } from "@/features/cart/cart";
 import Image from "next/image";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useState, useEffect, useRef, createContext, useContext } from "react";
@@ -73,6 +74,7 @@ function Header() {
       <div className="actions flex gap-5">
         <button aria-label="Search products" onClick={()=>{setOpen(false);document.getElementById("dock-input")?.focus();}}><Search/></button>
         <Link aria-label="Browse catalog" href="/products" onClick={()=>setOpen(false)}><Layers/></Link>
+        <CartButton/>
       </div>
     </nav>
   </header>;

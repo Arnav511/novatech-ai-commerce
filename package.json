@@ -15,7 +15,8 @@
     "db:seed": "node --env-file-if-exists=.env.local --conditions=react-server --import tsx scripts/catalog.ts seed",
     "typecheck": "next typegen && tsc --noEmit",
     "test": "vitest run tests/unit",
-    "test:db": "vitest run tests/integration",
+    "db:purge-guests": "node --env-file-if-exists=.env.local --conditions=react-server --import tsx scripts/catalog.ts purge-guests",
+    "test:db": "vitest run --no-file-parallelism tests/integration",
     "test:e2e": "playwright test",
     "check": "npm run lint && npm run typecheck && npm test && npm run build && npm run test:e2e"
   },

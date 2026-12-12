@@ -40,3 +40,13 @@ The listing combines contextual titles, category shortcuts, removable filters an
 Inspecting a card opens a glass dialog over the browsing surface. A close control stays visible while the detail content scrolls. Overview and Specifications are always readable sections. Changing a variant updates the SKU, price, stock, applicable media, specifications and share URL. A direct visit uses the same detail content in the normal page layout. Browser history restores the browsing context. Native modal layering keeps the dock and future assistant mount behind inspection. Reduced-motion preferences bypass the scale transition.
 
 The local review set lives in `review/m3.2/`. The desktop viewport is 1280 × 800 and the mobile viewport is 360 × 800. The full listing captures include the fixed dock in its viewport position. Product-specific photography, five distinct purpose images, advanced shared-layout motion and the owner-led search-bar refinement remain future asset and design work.
+
+## M4 · Guest cart · 13 December 2026
+
+**S1–S2, G1–G3.** The navbar cart opens a single right-hand glass drawer. On phones it fills the viewport. The list scrolls between the heading and the merchandise subtotal. Each row identifies the product, selected colour, SKU, current unit price, quantity and line total. The count includes retained lines. A changed price shows its earlier value, and warnings explain why an unavailable or excessive line contributes nothing to the subtotal. Stock corrections require an explicit action.
+
+One matching SKU enables a compact add control. Multiple matches lead to inspection for selection. Changing the selected SKU resets quantity to one. Success feedback, the count and the subtotal follow the committed response. The native drawer blocks the underlying page and closes before navigating to product inspection. Escape cancels a clear confirmation first, then closes the drawer and restores focus. Continue shopping returns to the same browsing context. The cart uses the existing glow token, brief slide and count transitions, and reduced-motion settings.
+
+**Q2–Q3.** The drawer explains the cookie, 30-day inactivity window, shared-device clearing and inventory policy. Reloads and ordinary browsing do not extend retention. If cookies are unavailable, browsing continues and the shopper sees a reconnect message. Unconfirmed writes expose a status check. Existing category illustrations serve as thumbnail fallbacks pending owner-approved media.
+
+Local screenshots live in `review/m4/`. Each viewport has empty, populated, inspection, variants, quantity, unavailable, notification and error captures. The mobile viewport uses emulation. Advanced animation, dedicated product photography and immersive cart design remain deferred.

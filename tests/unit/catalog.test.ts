@@ -34,4 +34,9 @@ test("Q1 test connections never fall back to dev or allow URL overrides", () => 
     expect(() => localTarget("test",{...env,TEST_DATABASE_URL:bad})).toThrow();
   }
   expect(() => localTarget("dev",{...env,DATABASE_URL:url})).toThrow();
+  const browserEnv={...env,TEST_DATABASE_URL:url,PW_CART_TEST:"1",CART_ORIGIN:"http://127.0.0.1:3210"};
+  expect(localTarget("browser",browserEnv).database).toBe("shopping_test");
+  expect(()=>localTarget("browser",{...browserEnv,TEST_DATABASE_URL:env.DATABASE_URL})).toThrow();
+  expect(()=>localTarget("browser",{...browserEnv,CART_ORIGIN:"https://example.org"})).toThrow();
+  expect(()=>localTarget("browser",{...browserEnv,PW_CART_TEST:undefined})).toThrow();
 });

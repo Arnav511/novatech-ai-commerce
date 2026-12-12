@@ -74,7 +74,7 @@ export function catalog(db: Database) {
           from fact f join definition d on d.id=f.definition_id
           where f.product_id=${products.id} and f.variant_id is null and f.state='known'
           and d.code in ('layout','switches','connections','weight','form'))`,
-        sku:variants.sku,pricePaise:variants.pricePaise,currency:variants.currency,stock:variants.stock,
+        sku:variants.sku,pricePaise:variants.pricePaise,currency:variants.currency,stock:variants.stock,revision:variants.revision,
         image:media.assetPath,alt:media.alt}).from(products)
         .innerJoin(variants,eq(variants.productId,products.id))
         .innerJoin(categories,eq(categories.id,products.categoryId))

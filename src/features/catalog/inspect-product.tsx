@@ -5,6 +5,7 @@ import { database } from "@/server/db/connection";
 import { catalog } from "@/server/db/catalog";
 import { formatPrice, labels, parseDiscovery, queryParams, type RawQuery } from "@/domain/discovery";
 import { ProductDetail } from "./product-detail";
+import { decimal } from "@/domain/cart";
 
 export type DetailRoute={params:Promise<{id:string}>;searchParams:Promise<RawQuery>};
 export async function InspectProduct({params,searchParams}:DetailRoute) {
@@ -27,6 +28,7 @@ export async function InspectProduct({params,searchParams}:DetailRoute) {
   const variants=p.options.filter(v=>!allowed || allowed.includes(v.sku))
     .sort((a,b)=>Number(!a.stock)-Number(!b.stock) || (a.pricePaise<b.pricePaise?-1:a.pricePaise>b.pricePaise?1:a.sku.localeCompare(b.sku)))
     .map(v=>({id:v.id,sku:v.sku,stock:v.stock,price:formatPrice(v.pricePaise),
+      seenPrice:decimal(v.pricePaise),seenVariantRevision:String(v.revision),
       label:p.specifications.find(f=>f.value.variantId===v.id && f.code==="color")?.value.textValue??v.sku}));
   if(!variants.length || (requested && !variants.some(v=>v.sku===requested))) return <section className="empty">
     <h2>Variant unavailable</h2><p>The selected variant no longer matches this view.</p>
