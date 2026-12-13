@@ -94,6 +94,6 @@ export async function cleanup(db:Database) {
     await tx.execute(sql`delete from session where expires_at<=now() or revoked_at is not null`);
     await tx.execute(sql`update turn set state='reset',context=null,result=null where expires_at<=now() and state!='reset'`);
     await tx.execute(sql`update usage set status='uncertain' where status='held' and created_at<now()-interval '1 minute'`);
-    await tx.execute(sql`delete from bucket where window_end<=now() and scope not like 'sim-%'`);
+    await tx.execute(sql`delete from bucket where window_end<=now() and scope not like 'sim-%' and scope not like 'paid-%'`);
   });
 }

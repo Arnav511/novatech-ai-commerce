@@ -5,6 +5,8 @@ permissions:
 jobs:
   verify:
     env:
+      AI_ENABLED: "false"
+      ASSISTANT_MODE: disabled
       DATABASE_URL: postgresql://postgres:test_only@127.0.0.1:5432/shopping_dev
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -39,3 +41,7 @@ jobs:
       - run: npm run test:db
         env:
           TEST_DATABASE_URL: postgresql://postgres:test_only@127.0.0.1:5432/shopping_test
+      - run: npm run test:release && npm run test:e2e
+        env:
+          TEST_DATABASE_URL: postgresql://postgres:test_only@127.0.0.1:5432/shopping_test
+          PW_RELEASE: "1"

@@ -20,6 +20,12 @@ import {fakeProvider,type Provider} from "@/services/assistant/provider";
 import {bootstrapLimit,redemption,reserve,settle,syntheticRates,traffic} from "@/services/assistant/meter";
 import {discover} from "@/services/assistant/tools";
 import {interpret} from "@/domain/guide-intent";
+import {activate,disable,mini,schedule,type Policy} from "@/services/assistant/campaign";
+import {responsesAdapter} from "@/services/assistant/responses";
+import {completed,counted,fn,message} from "../responses-fixture";
+import {checkpoint,remaining,report} from "../release/runner";
+import {cases} from "../release/cases";
+import {evaluations} from "@/server/db/schema";
 
 vi.mock("server-only",()=>({}));
 // Independent budgets on every run. Shadow only M5 tables in a test-owned namespace.
@@ -57,6 +63,8 @@ beforeAll(async()=>{
   await pool.query("create table receipt (like public.receipt including all); alter table receipt drop column authorization_id");
   const actions=await readFile("drizzle/0003_guide_authorization.sql","utf8");
   await pool.query(actions.replace(/"public"\.(?="turn"|"authorization")/g,schema+"."));
+  await pool.query(await readFile("drizzle/0004_provider_readiness.sql","utf8"));
+  await pool.query("insert into provider_campaign(ledger_id) values($1)",[ledger]);
   await publish(db,six);
 },30000);
 afterAll(async()=>{
@@ -486,4 +494,113 @@ test("Q5 concurrent reservations, verified settlement, uncertain holds and inval
   } finally {
     await pool.query("update bucket set used_units=$1 where id=$2",[before.used_units,before.id]);
   }
+});
+
+const ledger=randomUUID();
+const policy:Policy={ledger,fx:12000,funded:90000,model:mini,version:schedule.version};
+async function evaluationGuest() {
+  const token=await guest(),entry=await createInvite(db,"owner",1);
+  const {session}=await redeem(db,token,entry.code,entry.id);
+  return {session,guest:token};
+}
+test("M8 Q5 one ledger, bounded reservations, double settlement, new activation and retained paid holds",async()=>{
+  await expect(activate(db,{...policy,ledger:randomUUID()})).rejects.toMatchObject({code:"DISABLED"});
+  const permit=await activate(db,{...policy,funded:63});
+  await expect(activate(db,policy)).rejects.toMatchObject({code:"DISABLED"});
+  const auth=await evaluationGuest();
+  const access=await db.transaction(tx=>active(tx,auth));
+  const {rows:[turn]}=await pool.query("insert into turn(session_id,request_key,input_mac,state,expires_at) values($1,$2,$3,'failed',now()) returning id",
+    [access.id,randomUUID(),randomBytes(32)]);
+  const hold=(n:number)=>db.transaction(tx=>reserve(tx,turn.id,n,"owner",permit));
+  const race=await Promise.allSettled([hold(1),hold(2)]);
+  const successful=race.filter(r=>r.status==="fulfilled");
+  expect(successful).toHaveLength(1);
+  const record=successful[0].value;
+  const counters={input:4000,output:500,cached:1000,total:4500};
+  await disable(db);
+  await expect(hold(3)).rejects.toMatchObject({code:"DISABLED"});
+  await Promise.all([settle(db,record,counters,permit),settle(db,record,counters,permit)]);
+  const rows=await pool.query("select * from bucket where scope like 'paid-%'");
+  expect(rows.rows.map(r=>r.scope).sort()).toEqual(["paid-day","paid-evaluation","paid-lifetime"]);
+  for (const row of rows.rows) expect(row).toMatchObject({held_units:"0",used_units:"549000"});
+  const next=await activate(db,{...policy,funded:117});
+  await expect(db.transaction(tx=>reserve(tx,turn.id,3,"owner",next))).rejects.toMatchObject({status:429});
+  await expect(hold(3)).rejects.toMatchObject({code:"DISABLED"});
+  await disable(db,next);
+});
+
+test("M8 Q1 Q2 Q5 count retry and follow-up are gated, metered and stripped of identity",async()=>{
+  const auth=await evaluationGuest(),permit=await activate(db,policy);
+  const bodies:string[]=[];
+  const transport:typeof fetch=async(url,init)=>{
+    const body=String(init?.body);
+    bodies.push(body);
+    if (bodies.length===1) return Response.json({error:{}},{status:503});
+    if (String(url).endsWith("input_tokens")) return counted();
+    const items=JSON.parse(body).input;
+    const call=JSON.parse(items[0].content);
+    return completed([items.length===1?fn(call.name,call.args):message(JSON.parse(items[2].output))]);
+  };
+  try {
+    const adapter=responsesAdapter(permit,"fixture-only",transport);
+    const result=await guideTurn(db,auth,randomUUID(),{message:"keyboards",priorTurnId:null},adapter);
+    expect(result.kind).toBe("matches");
+    expect(result.simulated).toBe(false);
+    expect(bodies).toHaveLength(5);
+    for (const secret of [auth.guest,auth.session,permit.ledger,permit.activation,"fixture-only",result.turnId])
+      expect(bodies.join("")).not.toContain(secret);
+    const rows=await pool.query("select * from usage where turn_id=$1 order by attempt",[result.turnId]);
+    expect(rows.rows.map(r=>r.billed_micro)).toEqual(["0","549000","549000"]);
+    await expect(guideTurn(db,auth,randomUUID(),{message:"Add two KB-BLUE",priorTurnId:result.turnId},adapter))
+      .rejects.toMatchObject({code:"DISABLED"});
+    expect((await service.read(auth.guest)).count).toBe(0);
+  } finally {await disable(db,permit);}
+});
+
+test("M8 Q5 disable between count and generation blocks dispatch, manual shopping available",async()=>{
+  const auth=await evaluationGuest(),permit=await activate(db,policy);
+  let requests=0;
+  const provider=responsesAdapter(permit,"fixture-only",async()=>{
+    requests++;
+    await disable(db);
+    return counted();
+  });
+  await expect(guideTurn(db,auth,randomUUID(),{message:"keyboards",priorTurnId:null},provider)).rejects.toThrow();
+  expect(requests).toBe(1);
+  expect((await manual(auth)).cart.count).toBe(1);
+});
+
+test("M8 Q6 completed cases resume once, incomplete and unsafe outcomes halt",async()=>{
+  const permit=await activate(db,policy);
+  const test=cases[0];
+  const result={id:test.id,group:test.group,outcome:test.outcome,failures:[],traces:[]};
+  const work=vi.fn(async()=>result);
+  try {
+    expect(()=>remaining([],"q6")).toThrow();
+    await checkpoint(db,permit,0,test,work);
+    await checkpoint(db,permit,1,test,work);
+    await expect(checkpoint(db,permit,1,test,work)).rejects.toThrow();
+    expect(work).toHaveBeenCalledTimes(2);
+    const rows=await db.select().from(evaluations);
+    expect(remaining(rows,"smoke")).toHaveLength(0);
+    expect(remaining(rows,"q6")).toHaveLength(59);
+    expect(()=>remaining([...rows,{...rows[0],status:"started"}],"q6")).toThrow();
+    await expect(checkpoint(db,permit,1,cases[1],async()=>({...result,failures:["hard-constraint"]}))).rejects.toThrow();
+    expect((await report(db)).runs[1]).toMatchObject({completed:1,passed:false,missing:18});
+    const saved=await db.select().from(evaluations);
+    expect(()=>remaining(saved,"q6")).toThrow();
+  } finally {await disable(db,permit);}
+});
+
+test("M8 Q5 a dispatched generation without usage keeps its full reservation and halts future activation",async()=>{
+  const permit=await activate(db,policy);
+  const provider=responsesAdapter(permit,"fixture-only",async url=>String(url).endsWith("input_tokens")?
+    counted():completed([],{usage:null}));
+  await expect(guideTurn(db,await evaluationGuest(),randomUUID(),{message:"keyboards",priorTurnId:null},provider))
+    .rejects.toMatchObject({code:"UNAVAILABLE"});
+  await disable(db);
+  await cleanup(db);
+  const {rows:[row]}=await pool.query("select held_units from bucket where scope='paid-lifetime'");
+  expect(row.held_units).toBe("630000");
+  await expect(activate(db,policy)).rejects.toMatchObject({code:"DISABLED"});
 });

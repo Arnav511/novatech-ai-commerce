@@ -1,5 +1,15 @@
 # Owner direction · 10 December 2026
 
+## M8.1 · Release preparation, 13 December
+
+Q4 keeps the original artwork and layout. Next serves a mobile-sized derivative of the same planetary background and streams the listing under its existing heading and filter controls. Assistive technology receives a loading status until results arrive.
+
+Q2 retains the local simulation notice. Before any shopper-facing live use, show the following notice before the first message and confirm it against the approved project settings.
+
+> Shopping Guide uses OpenAI to process your shopping filters, product codes and limited tool results. Avoid personal, payment or contact details. We keep a short shopping summary for up to 30 minutes. Reset clears this context. OpenAI may retain content for abuse monitoring for up to 30 days by default, or longer for safety or legal reasons. You can browse and edit your cart without using the Guide.
+
+This copy is prepared for review. Add approved processing locations and applicable retention information before enabling any hosted Guide.
+
 ## M7 · Release catalog media inventory, 13 December
 
 The existing navy glass storefront and category illustrations carry the release. The Featured Products rail includes two products from each family. Product detail gives variant media priority, identifies shared imagery and falls back to the corresponding category illustration on load failure. Guide results include their positions and an expandable summary of the active search.

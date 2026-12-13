@@ -2,14 +2,16 @@ import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { sql } from "drizzle-orm";
 import { six } from "../catalog/six";
 import {releaseCatalog,releaseVersion} from "../catalog/release";
-import { connect } from "../src/server/db/connection";
+import { connect,releaseConnection } from "../src/server/db/connection";
 import { publish } from "../src/services/catalog";
 import { purgeExpired } from "../src/services/cart";
-import { createInvite } from "../src/services/assistant/access";
+import { cleanup,createInvite } from "../src/services/assistant/access";
 
 async function main() {
   const command = process.argv[2];
-  const db = connect(command==="prepare-browser" ? "browser" : "dev");
+  const remote=process.argv[3]==="--approved-release";
+  if (remote && !["migrate","publish-release","purge-guests"].includes(command)) throw new Error();
+  const db = remote?releaseConnection("maintenance"):connect(command==="prepare-browser" ? "browser" : "dev");
   try {
     if (command === "prepare-browser") {
       await migrate(db, {migrationsFolder:"drizzle"});
@@ -29,14 +31,17 @@ async function main() {
       await publish(db,releaseCatalog,true);
       console.log(releaseVersion+" · 30 published products");
     }
-    else if (command === "purge-guests") await purgeExpired(db);
+    else if (command === "purge-guests") {
+      await purgeExpired(db);
+      if (remote) await cleanup(db);
+    }
     else throw new Error("Unknown operation");
-    console.log(`${command} completed on ${command==="prepare-browser"?"shopping_test":"shopping_dev"}`);
+    console.log(`${command} completed on ${remote?"shopping_release":command==="prepare-browser"?"shopping_test":"shopping_dev"}`);
   } finally { await db.$client.end(); }
 }
 
 main().catch((error:unknown) => {
-  console.error(error instanceof Error && !("code" in error) ? error.message :
+  console.error(!process.argv.includes("--approved-release") && error instanceof Error && !("code" in error) ? error.message :
     "Catalog operation failed. Check local database settings, migrations and fixture validation.");
   process.exitCode = 1;
 });

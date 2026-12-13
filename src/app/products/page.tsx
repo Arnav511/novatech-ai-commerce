@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import Link from "next/link";
 import { catalog } from "@/server/db/catalog";
 import { database } from "@/server/db/connection";
@@ -15,7 +16,6 @@ export default async function Products({searchParams}:{searchParams:Promise<RawQ
   catch(error) {return <main className="wrap discovery" id="content"><h1>Check your filters</h1>
     <p role="alert">{error instanceof Error?error.message:"Invalid filters."}</p>
     <ActiveFilters params={params}/><Link href="/products">Browse all products</Link></main>;}
-  const products=await repo.list(input);
   const category=categories.find(c=>c.slug===input.category);
   const title=input.q ? "Results for “"+input.q+"”" : category?.name || purposeNames[input.purpose] || "All Products";
   return <main className="wrap discovery" id="content">
@@ -29,7 +29,16 @@ export default async function Products({searchParams}:{searchParams:Promise<RawQ
     <ActiveFilters params={params}/>
     <div className="browse-layout">
       <FilterPanel key={params.toString()}><Filters params={params}/></FilterPanel>
-      <section className="result-set" aria-label="Matching products">
+      <Suspense key={"results:"+params.toString()} fallback={<p role="status">Loading products…</p>}>
+        <Results input={input} params={params}/>
+      </Suspense>
+    </div>
+  </main>;
+}
+
+async function Results({input,params}:{input:ReturnType<typeof parseDiscovery>;params:URLSearchParams}) {
+  const products=await catalog(database()).list(input);
+  return <section className="result-set" aria-label="Matching products">
         <div className="result-toolbar"><strong aria-live="polite">{products.length} {products.length===1?"product":"products"}</strong>
           <form action="/products"><HiddenFields params={params} except={["sort"]}/>
             <label><span className="sr-only">Sort products</span><select name="sort" defaultValue={input.sort}>{Object.entries(sortNames)
@@ -37,7 +46,5 @@ export default async function Products({searchParams}:{searchParams:Promise<RawQ
             <button className="control">Sort</button></form></div>
         {products.length ? <div className="product-grid">{products.map(p=><ProductCard key={p.id} product={p} params={params}/>)}</div>
         : <div className="empty glass"><h2>No matching products</h2><p>Try a different keyword or remove a filter.</p><Link href="/products">Browse all products →</Link></div>}
-      </section>
-    </div>
-  </main>;
+      </section>;
 }

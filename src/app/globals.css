@@ -163,7 +163,8 @@ body{padding-bottom:148px}
  .tile{min-height:105px}
 }
 @media(max-width:650px){
- .home:before{height:540px;background-position:center top,70% bottom;background-size:cover,auto 58%;background-image:linear-gradient(var(--night) 42%,transparent 63%,transparent 74%,var(--night)),url(/orbit.webp)}
+ .home:before{height:540px;background-position:center top,70% bottom;background-size:cover,auto 58%;background-image:linear-gradient(var(--night) 42%,transparent 63%,transparent 74%,var(--night)),var(--mobile-orbit)}
+ .purpose:first-child{background-image:linear-gradient(90deg,#121834 5%,#07092655),var(--mobile-orbit)}
  .hero:before{inset:44% 0 10%}
  .intro{min-height:155px}
  .scene{height:51vw}

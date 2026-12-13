@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { CartButton } from "@/features/cart/cart";
 import { Guide } from "@/features/guide";
-import Image from "next/image";
+import Image, {getImageProps} from "next/image";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useState, useEffect, useRef, createContext, useContext } from "react";
 import { ArrowUpRight, ChevronDown, Compass, Menu, Mic, Search, Sparkles, X, CircleUserRound, Layers } from "lucide-react";
@@ -25,7 +25,7 @@ const Store = createContext<{categories:Category[]; query:string; change:(s:stri
 });
 
 function Art({index}:{index:number}) {
-  return <span className="art"><Image unoptimized alt="" fill src={`/show-${index}.webp`} /></span>;
+  return <span className="art"><Image fetchPriority="low" unoptimized alt="" fill src={`/show-${index}.webp`} /></span>;
 }
 
 function Categories({close}:{close?:()=>void}) {
@@ -124,11 +124,14 @@ export function Frame({categories,children}:{categories:Category[];children:Reac
   </Store.Provider>;
 }
 
+// Reuse the same Next image derivative for both mobile background layers.
+const mobileOrbit=getImageProps({src:"/orbit.webp",alt:"",width:480,height:160}).props.src;
 export function Home({children}:{children:React.ReactNode}) {
   const {categories}=useContext(Store);
   const [index,select]=useState(0);
   const [,first,second,copy]=scenes[index];
-  return <main id="content" className="wrap home">
+  return <main id="content" className="wrap home" style={{"--mobile-orbit":`url("${mobileOrbit}")`} as React.CSSProperties}>
+    <link rel="preload" as="image" href={mobileOrbit} media="(max-width:650px)" fetchPriority="high"/>
     <section className="hero" aria-label="Featured showcases">
       <div className="intro" aria-live="polite">
         <p className="eyebrow">The AI-first electronics destination</p>
@@ -136,7 +139,7 @@ export function Home({children}:{children:React.ReactNode}) {
         <p className="lede">{copy}</p>
       </div>
       <div className="scene" key={index} onPointerMove={tilt} onPointerLeave={reset}>
-        <Image priority unoptimized fill alt={scenes[index][0]+" showcase illustration"} src={`/show-${index}.webp`}/>
+        <Image preload unoptimized fill alt={scenes[index][0]+" showcase illustration"} src={`/show-${index}.webp`}/>
       </div>
       <div className="switches">{scenes.map(([label],i)=>
         <button key={label} aria-pressed={i===index} onClick={()=>select(i)}>{label}</button>)}</div>

@@ -72,7 +72,7 @@ export type Candidate={
   image:string|null;alt:string|null;option:string;facts:string[];unmet:string[];
 };
 export type GuideResult={
-  turnId:string; kind:Decision["kind"]|"added"|"canceled"; text:string; products:Candidate[]; simulated:true;
+  turnId:string; kind:Decision["kind"]|"added"|"canceled"; text:string; products:Candidate[]; simulated:boolean;
   proposal?:Proposal;mutation?:Mutation;
   summary?:GuideSummary;
   expiresAt:string;

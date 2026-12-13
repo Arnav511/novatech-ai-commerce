@@ -1,34 +1,27 @@
 import {afterAll,expect,test,vi} from "vitest";
-import {isDeepStrictEqual} from "node:util";
 import {randomBytes} from "node:crypto";
-import {connect} from "@/server/db/connection";
+import {connect,localTarget} from "@/server/db/connection";
+import {Pool} from "pg";
+import {drizzle} from "drizzle-orm/node-postgres";
+import {activate,disable,mini,schedule} from "@/services/assistant/campaign";
+import {responsesAdapter} from "@/services/assistant/responses";
+import {completed,counted,fn,message} from "../responses-fixture";
+import {evaluate,report} from "./runner";
 import {interpret} from "@/domain/guide-intent";
 import {emptySearch,decisionSchema,type Candidate,type Context} from "@/domain/assistant";
-import {labels} from "@/domain/discovery";
 import {cartService} from "@/services/cart";
 import {mac} from "@/server/security/guest";
 import {execute} from "@/services/assistant/tools";
 import {fakeProvider,clarify} from "@/services/assistant/provider";
 import {cost,syntheticRates} from "@/services/assistant/meter";
-import {releaseCatalog,releaseVersion} from "../../catalog/release";
+import {releaseVersion} from "../../catalog/release";
 import {cases,evaluationVersion} from "./cases";
-import {score,summarize,toolAccuracy,type Result,type Trace} from "./evaluation";
+import {verified,score,summarize,toolAccuracy,type Result,type Trace} from "./evaluation";
 
 vi.mock("server-only",()=>({}));
 const db=connect("release-test");
 afterAll(async()=>db.$client.end());
 
-function verified(candidate:Candidate) {
-  const p=releaseCatalog.find(p=>p.variants.some(v=>v.sku===candidate.sku));
-  const v=p?.variants.find(v=>v.sku===candidate.sku);
-  if (!p || !v || p.name!==candidate.name || !v.stock || v.price!==candidate.price || v.stock!==candidate.stock) return false;
-  const specifications:Record<string,unknown>={...p.specs,...v.specs};
-  const expected=Object.entries(specifications).map(([code,value])=> {
-    const label=labels[code]??code;
-    return label+" "+(Array.isArray(value)?[...value].sort().join(" / "):value===true?"yes":value===false?"no":value);
-  });
-  return isDeepStrictEqual([...candidate.facts].sort(),expected.sort());
-}
 
 test("Q6 frozen dataset cardinalities and scorer reject bad results",()=>{
   expect(cases).toHaveLength(20);
@@ -84,3 +77,32 @@ test("Q6 deterministic local provider, tools and scorer against the release cata
     vi.unstubAllEnvs();
   }
 },30000);
+
+test("Q6 mocked HTTP smoke through the release coordinator, quotas, journal and report",async()=>{
+  // A single PostgreSQL session shadows every spend and evaluation table.
+  const pool=new Pool({...localTarget("release-test"),max:1,idleTimeoutMillis:0});
+  const isolated=drizzle(pool);
+  vi.stubEnv("CART_SECRET",randomBytes(32).toString("hex"));
+  try {
+    for (const table of ["usage","bucket","hold","provider_campaign","evaluation_case"])
+      await pool.query("create temp table "+table+" (like public."+table+" including all)");
+    const {rows:[row]}=await pool.query("insert into provider_campaign default values returning ledger_id");
+    const permit=await activate(isolated,{ledger:row.ledger_id,model:mini,version:schedule.version,fx:12000,funded:25000});
+    const mock=vi.fn<typeof fetch>(async(url,init)=>{
+      if (String(url).endsWith("input_tokens")) return counted();
+      const items=JSON.parse(String(init?.body)).input;
+      const intent=JSON.parse(items[0].content);
+      return completed([items.length===1?fn(intent.name,intent.args):message(JSON.parse(items[2].output))]);
+    });
+    const provider=responsesAdapter(permit,"test-only",mock);
+    await evaluate(isolated,provider,"smoke",1);
+    await evaluate(isolated,provider,"smoke",1);
+    expect(mock).toHaveBeenCalledTimes(4);
+    expect((await report(isolated)).runs[0]).toMatchObject({passed:true,completed:1,correctTools:1,
+      multiCall:1,inputTokens:8000,outputTokens:1000,estimatedMicroInr:1098000,actualMicroInr:null});
+    await disable(isolated,permit);
+  } finally {
+    await pool.end();
+    vi.unstubAllEnvs();
+  }
+},45000);

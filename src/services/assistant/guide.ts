@@ -17,10 +17,14 @@ import {reserve,settle,syntheticRates,traffic,type Tx} from "./meter";
 import {clarify,checkSize,fakeProvider,payload,unavailable,type Provider,type Input} from "./provider";
 import {execute,summarize,type Evidence} from "./tools";
 
+import {guard,closed} from "./campaign";
+import type {EvaluationProvider} from "./responses";
+type Adapter=Provider|EvaluationProvider;
+
 const question:Evidence={decision:clarify,products:[],
   text:"What are you shopping for? Try “keyboards under ₹4,000” or “show my cart”. I can only read the catalog and your cart."};
 
-async function start(db:Database,auth:Auth,key:string,body:TurnBody,network:string) {
+async function start(db:Database,auth:Auth,key:string,body:TurnBody,network:string,evaluation:boolean) {
   return cartService(db).owned(auth.guest,async(tx,cart)=>{
     const access=await active(tx,auth);
     const owner=eq(turns.sessionId,access.id);
@@ -41,7 +45,9 @@ async function start(db:Database,auth:Auth,key:string,body:TurnBody,network:stri
     const [busy]=await tx.select({id:turns.id}).from(turns).where(and(owner,eq(turns.state,"pending")));
     if (busy) throw new GuideError("BUSY",409,"Another Guide request is in progress. Please wait.");
     const context=prior?contextSchema.parse(prior.context):undefined;
-    await traffic(tx,access.now,access.inviteId,access.role,network);
+    if (evaluation && access.role!=="owner") throw closed();
+    // Resuming with a new isolated identity must not grant another minute/day quota.
+    await traffic(tx,access.now,evaluation?"owner-evaluation":access.inviteId,access.role,network);
     if (prior) await tx.update(authorizations).set({state:"canceled"}).where(and(
       eq(authorizations.turnId,prior.id),eq(authorizations.state,"pending")));
     const [row]=await tx.insert(turns).values({sessionId:access.id,requestKey:key,inputMac,state:"pending",
@@ -58,34 +64,46 @@ async function verify(tx:Tx,auth:Auth,id:string,state="pending") {
   return access;
 }
 
-async function dispatch(db:Database,auth:Auth,id:string,provider:Provider,input:Input,attempt:number,signal:AbortSignal) {
-  checkSize(JSON.stringify(payload(input)));
+async function dispatch(db:Database,auth:Auth,id:string,provider:Adapter,input:Input,attempt:number,signal:AbortSignal) {
+  const live=typeof provider==="function"?undefined:provider;
+  if (!live) checkSize(JSON.stringify(payload(input)));
   if (signal.aborted) throw timeout();
   const usageId=await db.transaction(async tx=>{
     const access=await verify(tx,auth,id);
-    return reserve(tx,id,attempt,access.role,syntheticRates);
+    return reserve(tx,id,attempt,access.role,live?.permit??syntheticRates);
   });
   // A provider never owns a database connection. Timeouts leave the full hold in place.
+  let sent=!live;
+  const check=()=>db.transaction(async tx=>{
+    const access=await verify(tx,auth,id);
+    if (!live || access.role!=="owner") throw closed();
+    await guard(tx,live.permit,access.now);
+  });
   const abort=()=>rejectTimeout(timeout());
   let rejectTimeout:(error:Error)=>void;
   const deadline=new Promise<never>((_,reject)=>{rejectTimeout=reject;});
   try {
     if (signal.aborted) throw timeout();
     signal.addEventListener("abort",abort,{once:true});
-    const reply=await Promise.race([provider(structuredClone(input),signal),deadline]);
-    if (!await settle(db,usageId,reply.usage)) throw unavailable();
+    const request=typeof provider==="function" ? provider(structuredClone(input),signal) :
+      provider.request(structuredClone(input),signal,check,()=>{sent=true;});
+    const reply=await Promise.race([request,deadline]);
+    if (!await settle(db,usageId,sent?reply.usage:"undispatched",live?.permit)) throw unavailable();
+    if (live && !reply.retryable && (!sent || !reply.output)) throw invalid();
     return reply;
   } catch (error) {
-    await settle(db,usageId);
+    await settle(db,usageId,sent?undefined:"undispatched",live?.permit);
+    if (live && error instanceof GuideError) throw error;
     throw error instanceof GuideError && error.code==="TIMEOUT"?timeout():unavailable();
   } finally {signal.removeEventListener("abort",abort);}
 }
 
-async function run(db:Database,auth:Auth,id:string,provider:Provider,search:Search,intent:ToolCall|null,signal:AbortSignal) {
+async function run(db:Database,auth:Auth,id:string,provider:Adapter,search:Search,intent:ToolCall|null,signal:AbortSignal) {
   let evidence:Evidence|undefined;
   let tools=0,retries=0;
+  let callId:string|undefined;
   for (let i=1;i<=limits.calls;i++) {
-    const reply=await dispatch(db,auth,id,provider,{intent,evidence:evidence?.decision},i,signal);
+    const reply=await dispatch(db,auth,id,provider,{intent,evidence:evidence?.decision,callId},i,signal);
     if (reply.retryable) {
       if (++retries>limits.retries) throw unavailable();
       continue;
@@ -98,20 +116,23 @@ async function run(db:Database,auth:Auth,id:string,provider:Provider,search:Sear
     }
     if (!intent || ++tools>limits.tools) throw invalid();
     await db.transaction(tx=>verify(tx,auth,id));
+    callId=reply.callId;
     evidence=await execute(db,auth.guest,search,intent,reply.output);
   }
   throw unavailable();
 }
 
 export async function guideTurn(db:Database,auth:Auth,key:string,request:TurnBody,
-  provider:Provider=fakeProvider(),network="local"):Promise<GuideResult> {
+  provider:Adapter=fakeProvider(),network="local"):Promise<GuideResult> {
   const body=turnBody.parse(request);
   const deadline=AbortSignal.timeout(12000);
-  const admission=await start(db,auth,z.uuid().parse(key),body,network);
+  const evaluation=typeof provider!=="function";
+  const admission=await start(db,auth,z.uuid().parse(key),body,network,evaluation);
   if (admission.recovered) return admission.recovered;
   const {row,replay,context}=admission;
   try {
     const action=recognize(body.message,context?.refs??[],context?.terms);
+    if (evaluation && action) throw closed(); // Q6 is read-only even for a direct shopper command.
     if (action && !replay) {
       const previous=context??{search:emptySearch,refs:[]};
       if (action.direct) return await issue(db,auth,row,body,previous,admission.revision);
@@ -138,7 +159,7 @@ export async function guideTurn(db:Database,auth:Auth,key:string,request:TurnBod
         await tx.update(turns).set({state:"done",result:{decision,call},context:{search,refs,terms}}).where(eq(turns.id,row.id));
       }
     });
-    return {turnId:row.id,kind:decision.kind,products:current.products,text:current.text,simulated:true,
+    return {turnId:row.id,kind:decision.kind,products:current.products,text:current.text,simulated:!evaluation,
       expiresAt:row.expiresAt.toISOString(),summary:summarize({search,refs,terms})};
   } catch (error) {
     if (!replay) await db.update(turns).set({state:"failed"}).where(and(eq(turns.id,row.id),eq(turns.state,"pending")));

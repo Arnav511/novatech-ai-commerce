@@ -115,14 +115,16 @@ Official documentation reviewed 8 December 2026. These are published allowances,
 
 ### API economics and proposed limits
 
-Use standard text pricing, USD per million uncached input and output tokens. Both candidates support function calling. The [pricing guide](https://developers.openai.com/api/docs/pricing) and model pages do not establish accuracy on this catalog.
+**M8.1 review · 13 December 2026.** The [model catalog](https://developers.openai.com/api/docs/models/gpt-5.4-mini) lists `gpt-5.4-mini-2026-03-17` for Responses, function calling and Structured Outputs. Reasoning options are none (default), low, medium, high and xhigh. Use none for the proposed trial. No mini retirement appeared on the [deprecation list](https://developers.openai.com/api/docs/deprecations). Catalog availability does not establish project access. [GPT-5.4 nano](https://developers.openai.com/api/docs/models/gpt-5.4-nano) is deprecated and excluded.
 
-| Model | Input / output | Role and validation |
+| Standard text model | Input / cached input / output per million tokens in USD | Eligibility |
 | --- | --- | --- |
-| [GPT-5.4 mini](https://developers.openai.com/api/docs/models/gpt-5.4-mini) | $0.75 / $4.50 | First candidate for constraint refinement and tool selection, initially with reasoning effort none for latency. Require Q5 and Q6 plus exact tool and argument checks. |
-| [GPT-5.4 nano](https://developers.openai.com/api/docs/models/gpt-5.4-nano) | $0.20 / $1.25 | Lower-cost challenger for short extraction and ranking. Compare identical prompts, invalid calls, hard constraints and p50/p95 latency. Switch only after a complete passing evaluation. |
+| [GPT-5.4 mini](https://developers.openai.com/api/docs/models/gpt-5.4-mini) | $0.75 / $0.075 / $4.50 | Only the dated snapshot above is allowlisted. `standard-20261213` applies to ordinary global processing until 00:00 IST on 29 December. Recheck immediately before an authorized run. |
+| [GPT-6 Luna](https://developers.openai.com/api/docs/models/gpt-6-luna) | $0.10 / $0.01 / $0.50 | Possible later challenger. Require version review, fresh approval, separate [cache write pricing](https://developers.openai.com/api/docs/guides/prompt-caching) ($0.125 or $0.25 per million for 30m or 12h), new worst-case reservations and all three runs. No automatic fallback. |
 
-**Forecast.** Use ₹120 per billed USD as a conservative illustrative conversion including headroom, not a live exchange quote. Replace with an owner-verified upper bound including taxes, FX fees and any regional uplift before enabling calls. Assume no cache discount. At 2,000 input and 300 output tokens per call, two calls cost ₹0.684 per mini turn or ₹0.186 per nano turn. A four-turn mini conversation costs about ₹2.74. Q6 costs about ₹49.25 for mini (60 one-turn cases × 2 calls × 1.2 retry/overhead factor). Budget follow-ups separately. A 300-turn test/demo allowance plus those 60 cases at the same overhead costs about ₹295.49. At 4,000 input and 500 output per call, three mini calls cost ₹1.89 per turn. A 500-turn worst-case workload would require ₹945 and must stop at the lower application cap.
+The [pricing page](https://developers.openai.com/api/docs/pricing) lists a 10% uplift for regional processing on mini. The adapter excludes regional endpoints, FedRAMP, private inference, fast modes and hosted tools. If any uplift or separate token-count fee applies, stop for a revised price book. Use the [operator procedure](system-design.md#m81--operator-procedure) after separate authorization only.
+
+**Illustrative forecast.** ₹120/USD is an unverified planning factor. At 2,000 uncached input and 300 output tokens, one mini generation costs ₹0.342. A two-call ST1 smoke is ₹0.684. Each frozen run has 23 turns including follow-ups, with 4 single and 19 double calls anticipated. Three runs (126 generations) cost about ₹43.09 or ₹51.71 with 20% headroom. At 4,000 + 500 tokens one call reaches ₹0.63. Three attempts per turn bound smoke at ₹1.89 and the separate 69-turn Q6 at ₹130.41. With 300 two-call restricted demo turns allow ₹205.20 typical or ₹246.24 with 20% overhead. Worst case ₹567 would trip the ₹450 demo cap. All assume a verified zero separate charge for counts. The actual funded ceiling, tax, fees, FX, invoices and account limits are unknown.
 
 | Proposed configuration | Enforcement |
 | --- | --- |

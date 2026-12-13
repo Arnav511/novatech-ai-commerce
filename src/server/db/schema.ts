@@ -232,6 +232,24 @@ export const authorizations=pgTable("authorization",{
     and (${t.state}='used')=(${t.usedAt} is not null) and (${t.mode}='confirmed' or ${t.state} in ('granted','used'))`),
 ]);
 
+// One operator-controlled campaign per ledger. A fresh database starts disarmed.
+export const campaign = pgTable("provider_campaign", {
+  singleton:boolean("singleton").primaryKey().default(true),
+  ledgerId:uuid("ledger_id").notNull().defaultRandom(),
+  activation:uuid("activation"),
+}, t=>[check("one_campaign",sql`${t.singleton}`)]);
+
+export const evaluations = pgTable("evaluation_case", {
+  candidate:text("candidate").notNull(),
+  run:integer("run").notNull(),
+  caseId:text("case_id").notNull(),
+  status:text("status").notNull(),
+  report:jsonb("report"),
+}, t=>[
+  primaryKey({columns:[t.candidate,t.run,t.caseId]}),
+  check("case_state",sql`${t.run} between 0 and 3 and ${t.status} in ('started','failed','done')`),
+]);
+
 export const usage = pgTable("usage", {
   id:id().defaultRandom(),
   turnId:uuid("turn_id").references(()=>turns.id,{onDelete:"set null"}),
@@ -240,6 +258,7 @@ export const usage = pgTable("usage", {
   rateVersion:text("rate_version").notNull(),
   simulated:boolean("simulated").notNull(),
   inputTokens:integer("input_tokens").notNull(),
+  cachedTokens:integer("cached_tokens").notNull().default(0),
   outputTokens:integer("output_tokens").notNull(),
   reservedMicro:units("reserved_micro"),
   billedMicro:bigint("billed_micro",{mode:"bigint"}),
@@ -249,6 +268,7 @@ export const usage = pgTable("usage", {
   unique("turn_attempt").on(t.turnId,t.attempt),
   index("usage_status").on(t.status,t.createdAt),
   check("usage_valid",sql`${t.attempt} between 1 and 3 and ${t.inputTokens} between 0 and 4000
+    and ${t.cachedTokens} between 0 and ${t.inputTokens}
     and ${t.outputTokens} between 0 and 500 and ${t.reservedMicro}>0 and
     ((${t.status} in ('held','uncertain') and ${t.billedMicro} is null) or
     (${t.status}='settled' and ${t.billedMicro} is not null and ${t.billedMicro} between 0 and ${t.reservedMicro}))`),

@@ -29,6 +29,13 @@
       "when": 1797153332167,
       "tag": "0003_guide_authorization",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797176088858,
+      "tag": "0004_provider_readiness",
+      "breakpoints": true
     }
   ]
 }

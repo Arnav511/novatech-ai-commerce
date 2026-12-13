@@ -4,6 +4,7 @@ import { eq, sql } from "drizzle-orm";
 import type { Database } from "@/server/db/connection";
 import { buckets, holds, usage } from "@/server/db/schema";
 import { GuideError, limits, type Role, lanes } from "@/domain/assistant";
+import { guard, microInr, rateId, type Permit } from "./campaign";
 
 export type Tx=Parameters<Parameters<Database["transaction"]>[0]>[0];
 const million=1000000n;
@@ -27,7 +28,7 @@ function exhausted() {
 }
 
 // Unique, fixed windows and ordered row locks serialize competing processes.
-async function allocate(tx:Tx,now:number,rules:Rule[],amount:bigint,hold:boolean) {
+async function allocate(tx:Tx,now:number,rules:Rule[],amount:bigint,hold:boolean,funded?:bigint) {
   const ids:string[]=[];
   for (const [scope,subject,window,limitUnits] of rules.sort(([a],[b])=>a.localeCompare(b))) {
     const [windowStart,windowEnd]=bounds(now,window);
@@ -35,7 +36,8 @@ async function allocate(tx:Tx,now:number,rules:Rule[],amount:bigint,hold:boolean
     const [row]=await tx.insert(buckets).values({scope,subjectDigest,windowStart,windowEnd,limitUnits})
       .onConflictDoUpdate({target:[buckets.scope,buckets.subjectDigest,buckets.windowStart],
         set:{limitUnits:sql`${buckets.limitUnits}`}}).returning();
-    if (row.limitUnits!==limitUnits || row.usedUnits+row.heldUnits+amount>limitUnits) throw exhausted();
+    const cap=scope==="paid-lifetime" && funded!==undefined && funded<limitUnits ? funded : limitUnits;
+    if (row.limitUnits!==limitUnits || row.usedUnits+row.heldUnits+amount>cap) throw exhausted();
     await tx.update(buckets).set(hold ? {heldUnits:row.heldUnits+amount} : {usedUnits:row.usedUnits+amount})
       .where(eq(buckets.id,row.id));
     ids.push(row.id);
@@ -62,7 +64,7 @@ export const syntheticRates={
   input:100n,output:500n,
 };
 export type Rates=typeof syntheticRates;
-export type Counters={input:number;output:number;total:number};
+export type Counters={input:number;output:number;total:number;cached?:number};
 function checkRates(rate:Rates,now:number) {
   if (!rate || rate.version!==syntheticRates.version || rate.model!==syntheticRates.model ||
       !Number.isFinite(rate.validUntil) || now>=rate.validUntil ||
@@ -73,37 +75,44 @@ function checkRates(rate:Rates,now:number) {
 export function cost(rate:Rates,input:number,output:number) {
   return BigInt(input)*rate.input+BigInt(output)*rate.output;
 }
-export async function reserve(tx:Tx,turnId:string,attempt:number,role:Role,rate:Rates) {
+export async function reserve(tx:Tx,turnId:string,attempt:number,role:Role,rate:Rates|Permit) {
   const now=await clock(tx);
-  checkRates(rate,now);
+  const paid="activation" in rate;
+  if (paid) await guard(tx,rate,now);
+  else checkRates(rate,now);
   if (!Number.isInteger(attempt) || attempt<1 || attempt>limits.calls) throw exhausted();
   const lane=lanes[role];
   const allocation=lane==="evaluation" ? limits.evaluationRupees : limits[lane];
-  const reservedMicro=cost(rate,limits.input,limits.output);
+  const reservedMicro=paid?microInr(rate,limits.input,limits.output):cost(rate,limits.input,limits.output);
+  const prefix=paid?"paid-":"sim-";
   const bucketIds=await allocate(tx,now,[
-    ["sim-day","all","day",BigInt(limits.dailyRupees)*million],
-    ["sim-lifetime","all","campaign",BigInt(limits.lifetime)*million],
-    ["sim-"+lane,"all","campaign",BigInt(allocation)*million],
-  ],reservedMicro,true);
-  const [record]=await tx.insert(usage).values({turnId,attempt,model:rate.model,rateVersion:rate.version,
-    simulated:true,inputTokens:0,outputTokens:0,reservedMicro,status:"held"}).returning();
+    [prefix+"day","all","day",BigInt(limits.dailyRupees)*million],
+    [prefix+"lifetime","all","campaign",BigInt(limits.lifetime)*million],
+    [prefix+lane,"all","campaign",BigInt(allocation)*million],
+  ],reservedMicro,true,paid?BigInt(rate.funded)*10000n:undefined);
+  const [record]=await tx.insert(usage).values({turnId,attempt,model:rate.model,rateVersion:paid?rateId(rate):rate.version,
+    simulated:!paid,inputTokens:0,outputTokens:0,reservedMicro,status:"held"}).returning();
   await tx.insert(holds).values(bucketIds.map(bucketId=>({bucketId,usageId:record.id,amountMicro:reservedMicro})));
   return record.id;
 }
 
 // Only verified totals release a hold. A late or duplicate reply cannot settle twice.
-export async function settle(db:Database,id:string,counters?:Counters) {
+export async function settle(db:Database,id:string,counters?:Counters|"undispatched",permit?:Permit) {
   return db.transaction(async tx=>{
     const [record]=await tx.select().from(usage).where(eq(usage.id,id)).for("update");
-    if (!record || !record.simulated || record.rateVersion!==syntheticRates.version || record.model!==syntheticRates.model) throw exhausted();
+    if (!record || record.simulated===Boolean(permit) || record.rateVersion!==(permit?rateId(permit):syntheticRates.version)
+      || record.model!==(permit??syntheticRates).model) throw exhausted();
     if (record.status!=="held") return record.status==="settled";
-    if (!counters || !Number.isInteger(counters.input) || !Number.isInteger(counters.output) ||
-        counters.input<1 || counters.output<0 || counters.input>limits.input || counters.output>limits.output ||
-        counters.input+counters.output!==counters.total) {
+    const zero=counters==="undispatched";
+    const counts=zero?{input:0,output:0,total:0,cached:0}:counters;
+    const cached=counts?.cached??0;
+    if (!counts || !Number.isInteger(counts.input) || !Number.isInteger(counts.output) ||
+        counts.input<(zero?0:1) || counts.output<0 || counts.input>limits.input || counts.output>limits.output ||
+        !Number.isInteger(cached) || cached<0 || cached>counts.input || counts.input+counts.output!==counts.total) {
       await tx.update(usage).set({status:"uncertain"}).where(eq(usage.id,id));
       return false;
     }
-    const billedMicro=cost(syntheticRates,counters.input,counters.output);
+    const billedMicro=permit?microInr(permit,counts.input,counts.output,cached):cost(syntheticRates,counts.input,counts.output);
     const locked=await tx.select({bucket:buckets,amount:holds.amountMicro}).from(holds)
       .innerJoin(buckets,eq(buckets.id,holds.bucketId)).where(eq(holds.usageId,id)).orderBy(buckets.scope).for("update");
     if (locked.length!==3 || billedMicro>record.reservedMicro) throw exhausted();
@@ -112,7 +121,7 @@ export async function settle(db:Database,id:string,counters?:Counters) {
       await tx.update(buckets).set({heldUnits:bucket.heldUnits-amount,usedUnits:bucket.usedUnits+billedMicro})
         .where(eq(buckets.id,bucket.id));
     }
-    await tx.update(usage).set({status:"settled",billedMicro,inputTokens:counters.input,outputTokens:counters.output})
+    await tx.update(usage).set({status:"settled",billedMicro,inputTokens:counts.input,outputTokens:counts.output,cachedTokens:cached})
       .where(eq(usage.id,id));
     return true;
   });

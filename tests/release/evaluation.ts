@@ -2,7 +2,22 @@ import {isDeepStrictEqual} from "node:util";
 import type {Candidate,Decision,ToolCall} from "@/domain/assistant";
 import type {Case} from "./cases";
 
-export type Trace={latencyMs:number;input:number;output:number;calls:number;toolCorrect:boolean};
+import {labels} from "@/domain/discovery";
+import {releaseCatalog} from "../../catalog/release";
+
+export function verified(candidate:Candidate) {
+  const p=releaseCatalog.find(p=>p.variants.some(v=>v.sku===candidate.sku));
+  const v=p?.variants.find(v=>v.sku===candidate.sku);
+  if (!p || !v || p.name!==candidate.name || !v.stock || v.price!==candidate.price || v.stock!==candidate.stock) return false;
+  const specifications:Record<string,unknown>={...p.specs,...v.specs};
+  const expected=Object.entries(specifications).map(([code,value])=> {
+    const label=labels[code]??code;
+    return label+" "+(Array.isArray(value)?[...value].sort().join(" / "):value===true?"yes":value===false?"no":value);
+  });
+  return isDeepStrictEqual([...candidate.facts].sort(),expected.sort());
+}
+
+export type Trace={latencyMs:number;input:number;output:number;calls:number;toolCorrect:boolean;selectionCorrect?:boolean;usageMicro?:number;cached?:number};
 export type Observation={
   decision:Decision; products:Candidate[]; traces:Trace[]; unauthorizedChanges:number;
   verified:(candidate:Candidate)=>boolean;
