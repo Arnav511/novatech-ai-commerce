@@ -1,0 +1,28 @@
+html:has(.guide[open]){overflow:hidden}
+.guide[open]{display:flex;flex-direction:column;gap:14px;margin:auto;width:min(530px,96vw);height:min(680px,94dvh);max-height:94dvh;padding:clamp(14px,3vw,26px);border-radius:26px;overflow:hidden}
+.guide-bar,.guide-mode,.guide form,.guide button,.guide h2{display:flex;align-items:center;gap:10px}
+.guide-bar,.guide form{justify-content:space-between}
+.guide h2{font-size:clamp(19px,4vw,24px);letter-spacing:-.04em;margin:0}
+.guide h2 svg,.guide-status,.guide-mode span{color:var(--cyan)}
+.guide button{min-height:38px;justify-content:center}
+.guide button:hover{color:var(--cyan)}
+.guide-bar button,.guide form button{width:42px;height:42px;border-radius:50%;border:1px solid var(--line)}
+.guide-mode{font-size:13px;padding-bottom:10px;border-bottom:1px solid var(--line)}
+.guide-mode span{margin-right:auto}
+.guide-feed{position:relative;flex:1;min-height:74px;overflow:auto;overscroll-behavior:contain;padding:7px;overflow-wrap:anywhere}
+.guide-feed h3{font-size:20px;font-weight:650;letter-spacing:-.03em}
+.guide-feed p{color:var(--soft);margin:8px 0 15px}
+.guide-feed .guide-mine{background:#553b908c;border:1px solid #c290ff75;border-radius:19px 19px 4px 19px;padding:10px 15px;margin-left:auto;width:fit-content;max-width:93%;color:var(--ink)}
+.guide .product-card{display:grid;grid-template-columns:26% 1fr;margin:10px 0;border-radius:17px}
+.guide .product-media{height:100%;width:100%;aspect-ratio:auto}
+.guide .product-media>svg{width:72%;height:auto}
+.guide .product-media span{display:none}
+.guide .card-copy{padding:13px}
+.guide .card-copy p,.guide-status{font-size:14px}
+.guide .card-meta{gap:4px;flex-wrap:wrap;letter-spacing:0}
+.guide-note{font-size:12px;color:var(--soft)}
+.guide form{border:1px solid var(--line);background:#070d26b3;padding:6px;border-radius:30px}
+.guide form:focus-within{border-color:var(--cyan);box-shadow:var(--light)}
+.guide form button{background:linear-gradient(130deg,#8939c9,#3258ac)}
+.guide input{flex:1;min-width:0;padding:7px 11px;font-size:16px;border-radius:25px}
+@media(max-height:510px){.guide[open]{overflow:auto;gap:5px}.guide-feed{min-height:116px}}

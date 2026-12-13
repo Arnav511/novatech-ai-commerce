@@ -3,7 +3,7 @@ import { z } from "zod";
 
 const config = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]),
-  // Paid access stays closed throughout M1.
+  // Paid access stays closed throughout M5.
   AI_ENABLED: z.literal("false").default("false"),
 });
 
@@ -14,4 +14,11 @@ export function readConfig() {
   });
   if (!result.success) throw new Error("Invalid server configuration");
   return result.data;
+}
+
+export function simulationEnabled(env:NodeJS.ProcessEnv=process.env) {
+  const local=/^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(env.CART_ORIGIN??"");
+  const harness=env.PW_CART_TEST==="1" && /^http:\/\/127\.0\.0\.1:321[01]$/.test(env.CART_ORIGIN??"");
+  return (env.AI_ENABLED??"false")==="false" && env.ASSISTANT_MODE==="fake" &&
+    local && (env.NODE_ENV==="development" || env.NODE_ENV==="test" || harness);
 }

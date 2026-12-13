@@ -1,5 +1,11 @@
 # Owner direction · 10 December 2026
 
+## M5 · Local Guide interaction, 13 December
+
+Guide opens a native glass dialog from the existing dock. Explore stays available after dismissal. Show an invitation state before access, label local simulation throughout and keep the latest six exchanges only while the panel is mounted. Announce pending, result and failure states, allow Escape and restore focus. Reset clears search context. End session also terminates access. Product cards show the exact matching SKU, recorded facts, current price and any unmet preferences. Selecting a card dismisses Guide before inspection so the dialogs never compete. A reopened Guide can refine active filters without replaying chat text. The visual reference, dock layout, cart and manual product discovery remain unchanged. More elaborate chat visuals, figurine, voice and 3D stay deferred.
+
+## Reference and approved direction
+
 Use [the supplied reference](homepage-reference.webp) as the visual baseline. Preserve the dark futuristic palette, purple, blue and cyan neon edges, translucent layered glass, planetary lighting, gradients and realistic 3D product staging. Keep the original horizontal navbar, left hero copy and right showcase composition, the silver-haired humanoid guide with illuminated headset, and floating bottom search bar.
 
 Allow manual hero switching and direct category navigation from tiles. Replace the Build Your Setup banner with Shop by Purpose. Move the permanent sidebar into an independent animated overlay while keeping bottom AI search persistent. Exclude the decorative glow toggle from production builds. Preserve reduced-motion and accessible controls.

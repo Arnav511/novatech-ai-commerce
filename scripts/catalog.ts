@@ -3,6 +3,7 @@ import { six } from "../catalog/six";
 import { connect } from "../src/server/db/connection";
 import { publish } from "../src/services/catalog";
 import { purgeExpired } from "../src/services/cart";
+import { createInvite } from "../src/services/assistant/access";
 
 async function main() {
   const command = process.argv[2];
@@ -11,6 +12,10 @@ async function main() {
     if (command === "prepare-browser") {
       await migrate(db, {migrationsFolder:"drizzle"});
       await publish(db,six);
+      for (const device of ["desktop","mobile"]) {
+        const code=process.env["PW_GUIDE_"+device];
+        if (code) await createInvite(db,"tester",1,code);
+      }
     }
     else if (command === "migrate") await migrate(db, { migrationsFolder: "drizzle" });
     else if (command === "seed") await publish(db, six);

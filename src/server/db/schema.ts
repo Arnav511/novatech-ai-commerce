@@ -161,3 +161,95 @@ export const receipts = pgTable("receipt", {
   check("receipt_kind",sql`${t.kind} in ('add','set','remove','clear','touch')`),
   check("receipt_integrity",sql`${t.committedRevision} >= 0 and octet_length(${t.requestMac}) = 32`),
 ]);
+
+const optionalTime = (name:string) => timestamp(name,{withTimezone:true});
+const units = (name:string) => bigint(name,{mode:"bigint"}).notNull();
+
+export const invites = pgTable("invite", {
+  id:id().defaultRandom(),
+  codeDigest:digest("code_digest").notNull().unique(),
+  role:text("role").notNull(),
+  expiresAt:instant("expires_at"),
+  redeemedAt:optionalTime("redeemed_at"),
+  revokedAt:optionalTime("revoked_at"),
+}, t=>[
+  index("invite_expiry").on(t.expiresAt),
+  check("invite_valid",sql`octet_length(${t.codeDigest})=32 and ${t.role} in ('owner','tester','judge')`),
+]);
+
+export const sessions = pgTable("session", {
+  id:id().defaultRandom(),
+  inviteId:uuid("invite_id").notNull().unique().references(()=>invites.id,{onDelete:"cascade"}),
+  guestId:uuid("guest_id").notNull().references(()=>guests.id,{onDelete:"cascade"}),
+  secretDigest:digest("secret_digest").notNull().unique(),
+  expiresAt:instant("expires_at"),
+  revokedAt:optionalTime("revoked_at"),
+}, t=>[
+  index("session_expiry").on(t.expiresAt), index("session_guest").on(t.guestId),
+  check("session_digest",sql`octet_length(${t.secretDigest})=32`),
+]);
+
+export const turns = pgTable("turn", {
+  id:id().defaultRandom(),
+  sessionId:uuid("session_id").notNull().references(()=>sessions.id,{onDelete:"cascade"}),
+  requestKey:uuid("request_key").notNull(),
+  inputMac:digest("input_mac").notNull(),
+  context:jsonb("context"),
+  state:text("state").notNull(),
+  result:jsonb("result"),
+  createdAt:instant("created_at").defaultNow(),
+  expiresAt:instant("expires_at"),
+}, t=>[
+  unique("session_key").on(t.sessionId,t.requestKey),
+  uniqueIndex("one_active_turn").on(t.sessionId).where(sql`${t.state}='pending'`),
+  index("turn_expiry").on(t.expiresAt),
+  check("turn_valid",sql`octet_length(${t.inputMac})=32 and ${t.state} in ('pending','done','failed','reset')`),
+]);
+
+export const usage = pgTable("usage", {
+  id:id().defaultRandom(),
+  turnId:uuid("turn_id").references(()=>turns.id,{onDelete:"set null"}),
+  attempt:integer("attempt").notNull(),
+  model:text("model").notNull(),
+  rateVersion:text("rate_version").notNull(),
+  simulated:boolean("simulated").notNull(),
+  inputTokens:integer("input_tokens").notNull(),
+  outputTokens:integer("output_tokens").notNull(),
+  reservedMicro:units("reserved_micro"),
+  billedMicro:bigint("billed_micro",{mode:"bigint"}),
+  status:text("status").notNull(),
+  createdAt:instant("created_at").defaultNow(),
+}, t=>[
+  unique("turn_attempt").on(t.turnId,t.attempt),
+  index("usage_status").on(t.status,t.createdAt),
+  check("usage_valid",sql`${t.attempt} between 1 and 3 and ${t.inputTokens} between 0 and 4000
+    and ${t.outputTokens} between 0 and 500 and ${t.reservedMicro}>0 and
+    ((${t.status} in ('held','uncertain') and ${t.billedMicro} is null) or
+    (${t.status}='settled' and ${t.billedMicro} is not null and ${t.billedMicro} between 0 and ${t.reservedMicro}))`),
+]);
+
+export const buckets = pgTable("bucket", {
+  id:id().defaultRandom(),
+  scope:text("scope").notNull(),
+  subjectDigest:digest("subject_digest").notNull(),
+  windowStart:instant("window_start"),
+  windowEnd:instant("window_end"),
+  limitUnits:units("limit_units"),
+  usedUnits:units("used_units").default(sql`0`),
+  heldUnits:units("held_units").default(sql`0`),
+}, t=>[
+  unique("quota_window").on(t.scope,t.subjectDigest,t.windowStart),
+  index("bucket_expiry").on(t.windowEnd),
+  check("bucket_balance",sql`${t.windowStart}<${t.windowEnd} and ${t.limitUnits}>0 and ${t.usedUnits}>=0
+    and ${t.heldUnits}>=0 and ${t.usedUnits}+${t.heldUnits}<=${t.limitUnits}`),
+]);
+
+export const holds = pgTable("hold", {
+  usageId:uuid("usage_id").notNull().references(()=>usage.id),
+  bucketId:uuid("bucket_id").notNull().references(()=>buckets.id),
+  amountMicro:units("amount_micro"),
+}, t=>[
+  primaryKey({columns:[t.usageId,t.bucketId]}),
+  index("hold_bucket").on(t.bucketId),
+  check("positive_hold",sql`${t.amountMicro}>0`),
+]);

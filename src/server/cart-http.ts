@@ -11,7 +11,7 @@ const limit=16*1024;
 const headers={"Cache-Control":"private, no-store","Vary":"Cookie"};
 type Action="guest"|"read"|"operation"|Command["kind"];
 
-async function readJson(request:Request) {
+export async function readJson(request:Request) {
   if (request.headers.get("content-type")?.split(";")[0].trim().toLowerCase()!=="application/json") {
     throw new CartError(400,"JSON","Send a JSON request.");
   }

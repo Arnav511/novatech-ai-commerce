@@ -1,6 +1,7 @@
 import "./globals.css";
 import "./discovery.css";
 import "./cart.css";
+import "./guide.css";
 import { cookies } from "next/headers";
 import { cookieName } from "@/server/security/guest";
 import { CartProvider } from "@/features/cart/cart";

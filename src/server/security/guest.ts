@@ -5,7 +5,7 @@ export const cookieName = process.env.NODE_ENV==="production" ? "__Host-nova-gue
 export const validToken = (token:string) => /^[\w-]{43}$/.test(token);
 export const issueToken = () => randomBytes(32).toString("base64url");
 
-export function mac(purpose:"identity"|"csrf"|"receipt", value:string) {
+export function mac(purpose:"identity"|"csrf"|"receipt"|"invite"|"session"|"turn", value:string) {
   const secret=process.env.CART_SECRET;
   if (!secret || !/^[a-f0-9]{64}$/i.test(secret)) throw new Error("Cart secret unavailable");
   return createHmac("sha256",Buffer.from(secret,"hex")).update(purpose+"\0"+value).digest();

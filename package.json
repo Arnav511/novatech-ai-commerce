@@ -7,6 +7,7 @@
   },
   "scripts": {
     "dev": "next dev",
+    "assistant": "node --env-file-if-exists=.env.local --conditions=react-server --import tsx scripts/assistant.ts",
     "build": "next build",
     "start": "next start",
     "lint": "eslint src tests scripts catalog *.ts *.mjs",
@@ -24,6 +25,7 @@
     "drizzle-orm": "0.45.4",
     "lucide-react": "1.89.0",
     "next": "16.5.1",
+    "openai": "7.74.0",
     "pg": "8.23.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",

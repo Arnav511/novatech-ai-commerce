@@ -15,6 +15,13 @@
       "when": 1797108276901,
       "tag": "0001_guest_cart",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797149520558,
+      "tag": "0002_assistant_foundation",
+      "breakpoints": true
     }
   ]
 }
