@@ -2,10 +2,11 @@ import "server-only";
 import {randomUUID} from "node:crypto";
 import {NextResponse,type NextRequest} from "next/server";
 import {z} from "zod";
-import {GuideError,turnBody} from "@/domain/assistant";
+import {GuideError,turnBody,contextSchema} from "@/domain/assistant";
+import {summarize} from "@/services/assistant/tools";
 import {active,latest,redeem,reset} from "@/services/assistant/access";
 import {guideTurn} from "@/services/assistant/guide";
-import {decide} from "@/services/assistant/actions";
+import {decide,lookupAddition} from "@/services/assistant/actions";
 import {decisionBody} from "@/domain/guide-actions";
 import {bootstrapLimit,clock} from "@/services/assistant/meter";
 import {unavailable} from "@/services/assistant/provider";
@@ -24,7 +25,7 @@ function setCookie(response:NextResponse,token:string,expires:Date) {
   response.cookies.set(cookie,token,{httpOnly:true,secure,path:"/",sameSite:"strict",expires});
   return response;
 }
-type Action="status"|"redeem"|"end"|"reset"|"turn"|"decision";
+type Action="status"|"redeem"|"end"|"reset"|"turn"|"decision"|"recovery";
 export async function assistantRequest(req:NextRequest,action:Action,id?:string) {
   try {
     if (req.nextUrl.search) throw new GuideError("QUERY",400,"Use the Guide panel.");
@@ -45,7 +46,8 @@ export async function assistantRequest(req:NextRequest,action:Action,id?:string)
         const status=await db.transaction(async tx=>{
           const access=await active(tx,auth);
           const prior=await latest(tx,access.id,access.now);
-          return {enabled:true,expiresAt:access.expiresAt,priorTurnId:prior?.id??null,contextUntil:prior?.expiresAt};
+          return {enabled:true,expiresAt:access.expiresAt,priorTurnId:prior?.id??null,contextUntil:prior?.expiresAt,
+            summary:prior?summarize(contextSchema.parse(prior.context)):undefined};
         });
         return ok(status);
       } catch(error) {
@@ -57,6 +59,10 @@ export async function assistantRequest(req:NextRequest,action:Action,id?:string)
       return setCookie(ok({enabled:true,expiresAt:access.expiresAt,priorTurnId:null}),access.session,access.expiresAt);
     }
     const body=await readJson(req);
+    if (action==="recovery") {
+      const {operationKey}=z.strictObject({operationKey:z.uuid()}).parse(body);
+      return ok(await lookupAddition(db,auth,operationKey));
+    }
     if (action==="turn" || action==="decision") {
       const key=z.uuid().parse(req.headers.get("idempotency-key"));
       const result=action==="turn"?await guideTurn(db,auth,key,turnBody.parse(body)):

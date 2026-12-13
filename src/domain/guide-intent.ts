@@ -9,6 +9,7 @@ const terms:Record<string,[string,...string[]]>={
   backlight:["backlight","true"],backlit:["backlight","true"],linear:["switches","linear"],
   membrane:["switches","membrane"],full:["layout","full"],"75%":["layout","75%"],
   "on-ear":["form","on-ear"],"over-ear":["form","over-ear"],
+  "quiet-click":["quietClicks","true"],"arrow-keys":["arrowKeys","true"],
   black:["color","black"],red:["color","red"],blue:["color","blue"],white:["color","white"],
 };
 const keywords=new Set(["office","coding","programming","gaming","music","commuting","study","meetings",
@@ -56,7 +57,9 @@ export function interpret(message:string,prior?:Context):{search:Search;call:Too
         changed=true;
       }
       return " ";
-    }).replace(/\b(?:active )?noise cancellation\b/g,"anc").replace(/\b(?:instead|change to|make it|raise to|lower to)\b/g," ");
+    }).replace(/\b(?:active )?noise cancellation\b/g,"anc")
+      .replace(/\bquiet (?:clicks|switches)\b/g,"quiet-click").replace(/\b(?:dedicated )?arrow keys\b/g,"arrow-keys")
+      .replace(/\b(?:instead|change to|make it|raise to|lower to)\b/g," ");
   let preferred=false,exclude=false;
   for (const word of rest.split(/[\s,]+/).filter(Boolean)) {
     if (/^(?:i|a|an|the|me|my|please|show|find|want|need|for|with|and|only|any|some|something|looking|is|there|can|you|in|options|products|that|are|has|it|to|be|also|ones)$/.test(word)) continue;

@@ -62,7 +62,8 @@ export const decisionSchema=z.strictObject({
 });
 export type Decision=z.infer<typeof decisionSchema>;
 export const contextSchema=z.strictObject({search:searchSchema,refs:z.array(sku).max(5),
-  terms:z.array(z.strictObject({sku,variantId:z.uuid(),price:z.string(),revision:z.string(),stock:z.int()})).max(5).optional()});
+  terms:z.array(z.strictObject({sku,variantId:z.uuid(),price:z.string(),revision:z.string(),stock:z.int(),
+    name:z.string().optional(),option:z.string().optional()})).max(5).optional()});
 export type Context=z.infer<typeof contextSchema>;
 export const emptySearch:Search={category:null,keywords:[],min:null,max:null,minInclusive:true,maxInclusive:true,conditions:[]};
 export type Candidate={
@@ -73,5 +74,7 @@ export type Candidate={
 export type GuideResult={
   turnId:string; kind:Decision["kind"]|"added"|"canceled"; text:string; products:Candidate[]; simulated:true;
   proposal?:Proposal;mutation?:Mutation;
+  summary?:GuideSummary;
   expiresAt:string;
 };
+export type GuideSummary={filters:string;results:{name:string;option?:string}[]};

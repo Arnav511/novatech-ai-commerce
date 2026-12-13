@@ -11,6 +11,7 @@ export const sortNames = {
   nameDesc:"Name: Z–A", relevance:"Relevance",
 };
 export const labels: Record<string,string> = {
+  arrowKeys:"Dedicated arrow keys", quietClicks:"Quiet switches",
   anc:"Noise cancellation", battery:"Battery life (h)", backlight:"Backlighting", buttons:"Programmable buttons",
   color:"Colour", connections:"Connectivity", dpi:"DPI", form:"Form factor", handedness:"Handedness",
   layout:"Layout", microphone:"Microphone", switches:"Switch type", weight:"Weight (g)",

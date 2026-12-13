@@ -1,5 +1,19 @@
 # Owner direction · 10 December 2026
 
+## M7 · Release catalog media inventory, 13 December
+
+The existing navy glass storefront and category illustrations carry the release. The Featured Products rail includes two products from each family. Product detail gives variant media priority, identifies shared imagery and falls back to the corresponding category illustration on load failure. Guide results include their positions and an expandable summary of the active search.
+
+| Family | Future primary renders and variant differences |
+| --- | --- |
+| Keyboards | Orbit 75 (blue, black, red), Ledger Full, Base Deck, Signal 75 (blue, white), Paper 75, Coda Full, Keyline Full, Vector 75, Margin 75 and Studio Deck (white, black). Show the key layout, dedicated arrows, number pad where present, and port or receiver evidence. Use a separate frame for lit legends only where supported. |
+| Mice | Swift 60 (black, white), Desk Glide, Note Point, Left Arc, Aim 54 (white, red), Hush 70, Cut 96, Float 82, Sprint 48 and Frame 88 (black, white). Show handedness, side-button arrangement and cable or receiver on appropriate SKUs. Avoid trying to depict noise level or DPI. |
+| Headphones | Classroom Talk, Transit 40, Campus Wire, Focus 32 (blue, white), Edit Monitor, Commuter Lite, Team USB, Quiet 55 (black, white), Talk Desk and Arena Air. Show on-ear or over-ear fit, the actual microphone arrangement and supported plug or receiver. |
+
+**Placements.** Produce one master product view for every product and one for each additional visible colour before replacing default card, cart and Guide illustrations. Prepare ordered detail images for distinctive controls and included connectors. Caption shared views when a selected variant has no unique image.
+
+**Rights.** All 30 records reference the repository-owned placeholder under `public/products/placeholder.svg` (rights reference `project-original-placeholder`). The category vectors are rendered from the existing Lucide icon dependency under its bundled license. They represent product families. Record approval, author, source, license and factual accuracy for every future render before adding its path to the publication allowlist. Individual renders and approved reference art are separate from this checkpoint.
+
 ## M6 · Reviewed additions, 13 December
 
 Within the existing Guide dialog, show one glass review surface with the product and variant first. Show exact SKU, current stock, added units, unit price, resulting line quantity and total, and local expiry before Confirm addition and Cancel. The total includes matching units already in the cart. Keep controls keyboard accessible and announce status. Use the shared glow token, a restrained pointer press and the existing reduced-motion rules. While a decision is pending, prevent resubmission. An uncertain outcome offers Check original request with the same operation key. Only committed state updates the navbar. Leave the drawer closed until the shopper opens it. Direct commands skip the card. Support a fresh review after cancellation, changed terms or expiry. No change to dock composition, inspection or manual cart layout.

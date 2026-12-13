@@ -12,12 +12,21 @@ function id(...parts: string[]) {
   return `${h.slice(0,8)}-${h.slice(8,12)}-8${h.slice(13,16)}-a${h.slice(17,20)}-${h.slice(20,32)}`;
 }
 
-export async function publish(db: Database, raw: unknown) {
+export async function publish(db: Database, raw: unknown, exactRelease=false) {
   const batch = parseCatalog(raw);
+  if (exactRelease && (batch.length!==30 || Object.keys(dictionary).some(c=>batch.filter(p=>p.category===c).length!==10))) {
+    throw new Error("Expected 30 release products, ten per category");
+  }
   const file = await stat("public/products/placeholder.svg");
   if (!file.isFile() || !file.size || file.size > 65536) throw new Error("Invalid placeholder");
   await db.transaction(async tx => {
     await tx.execute(sql`select pg_advisory_xact_lock(651203)`);
+    if (exactRelease) {
+      const ids=new Set(batch.map(p=>id("product",p.key)));
+      const existing=await tx.select({id:products.id,name:products.name}).from(products).where(eq(products.status,"published"));
+      const unexpected=existing.find(p=>!ids.has(p.id));
+      if (unexpected) throw new Error("Release has an unexpected published product: "+unexpected.name);
+    }
     const root = id("electronics");
     await tx.insert(categories).values({id:root,slug:"electronics",name:"Electronics"}).onConflictDoNothing();
     for (const [slug,rules] of Object.entries(dictionary)) {
@@ -60,11 +69,18 @@ export async function publish(db: Database, raw: unknown) {
         }
       };
       await storeFacts(specs,null);
-      await tx.delete(media).where(sql`${media.productId}=${productId} and ${media.variantId} is null`);
-      await tx.insert(media).values(images.map((image,position) => ({
-        ...image,productId,position,id:id(productId,"media",String(position)),
-      })));
-      for (const {sku,optionKey,stock,currency,active,pricePaise,specs} of options) {
+      const storeGallery=async (gallery:typeof images,variantId:string|null)=>{
+        const scope=sql`${media.productId}=${productId} and ${media.variantId} is not distinct from ${variantId}::uuid`;
+        const current=await tx.select().from(media).where(scope).orderBy(media.position);
+        if (current.length===gallery.length && gallery.every((entry,i)=>
+          Object.entries(entry).every(([k,v])=>current[i][k as keyof typeof current[number]]===v))) return;
+        await tx.delete(media).where(scope);
+        if (gallery.length) await tx.insert(media).values(gallery.map((image,position)=>({
+          ...image,productId,variantId,position,id:id(variantId??productId,"media",String(position)),
+        })));
+      };
+      await storeGallery(images,null);
+      for (const {sku,optionKey,stock,currency,active,pricePaise,specs,images:variantImages} of options) {
         const variantId = id("sku",sku);
         const [old] = await tx.select().from(variants).where(eq(variants.id,variantId)).for("update");
         if (old && (old.productId !== productId || old.optionKey !== optionKey)) {
@@ -76,6 +92,7 @@ export async function publish(db: Database, raw: unknown) {
           await tx.update(variants).set({...terms,revision:old.revision+1n}).where(eq(variants.id,variantId));
         }
         await storeFacts(specs,variantId);
+        if (variantImages) await storeGallery(variantImages,variantId);
       }
     }
   });

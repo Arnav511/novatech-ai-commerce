@@ -8,6 +8,7 @@ export const dictionary: Record<string, Record<string, Rule>> = {
     layout: {kind:"choice", values:["75%","full"]},
     switches: {kind:"choice", values:["linear","membrane"]},
     backlight: {kind:"boolean"}, connections: connection,
+    arrowKeys: {kind:"boolean", optional:true},
   },
   mice: {
     weight: {kind:"number", unit:"g", min:1},
@@ -15,6 +16,7 @@ export const dictionary: Record<string, Record<string, Rule>> = {
     buttons: {kind:"number", min:0},
     handedness: {kind:"choice", values:["right","left","both"]},
     connections: connection,
+    quietClicks: {kind:"boolean", optional:true},
   },
   headphones: {
     form: {kind:"choice", values:["on-ear","over-ear"]},
@@ -34,17 +36,18 @@ export function paise(price: string) {
 const text = z.string().trim().min(1).max(500);
 const specs = z.record(z.string(), z.unknown());
 const code = z.string().regex(/^[A-Z0-9-]+$/);
+const asset = z.strictObject({
+  assetPath: z.literal("/products/placeholder.svg"), approved: z.literal(true),
+  alt: text, rightsRef: z.literal("project-original-placeholder"),
+});
 const input = z.array(z.strictObject({
   key: code, category: text, name: text, model: text, brand: text, synthetic: z.literal(true),
   source: text, reviewedOn: z.iso.date(), description: text, functionText: text,
   useCases: z.array(text).min(1), specs,
-  images: z.array(z.strictObject({
-    assetPath: z.literal("/products/placeholder.svg"), approved: z.literal(true),
-    alt: text, rightsRef: z.literal("project-original-placeholder"),
-  })).min(1),
+  images: z.array(asset).min(1).max(12),
   variants: z.array(z.strictObject({
     sku: code, price: z.string(), stock: z.int().min(0).max(2147483647),
-    currency: z.literal("INR"), active: z.boolean(), specs,
+    currency: z.literal("INR"), active: z.boolean(), specs, images:z.array(asset).max(12).optional(),
   })).min(1),
 })).min(1);
 
@@ -52,6 +55,7 @@ function checkFacts(key: string, values: Record<string,unknown>, rules: Record<s
   for (const field of new Set([...Object.keys(values), ...Object.keys(rules)])) {
     const rule = rules[field];
     const v = values[field];
+    if (rule?.optional && !Object.hasOwn(values, field)) continue;
     if (rule?.optional && (v === "unknown" || v === "inapplicable")) continue;
     const allowed = (value: unknown) => typeof value === "string" && rule.values?.includes(value);
     const valid = rule?.kind === "boolean" ? typeof v === "boolean"

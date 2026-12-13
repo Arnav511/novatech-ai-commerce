@@ -7,10 +7,12 @@ import {formatPrice} from "@/domain/discovery";
 import {bootstrap} from "@/features/cart/client";
 import {ProductCard} from "@/features/catalog/product-card";
 import type {GuideResult} from "@/domain/assistant";
+import type {CartView} from "@/domain/cart";
 
 const money=(value:string)=>formatPrice(BigInt(value.replace(".","")));
 type Attempt={message:string;path:string;key:string;body:object};
-type Access={enabled:boolean;expiresAt?:string;priorTurnId?:string|null;contextUntil?:string};
+type Receipt={operationKey:string;text:string;cart:CartView};
+type Access={enabled:boolean;expiresAt?:string;priorTurnId?:string|null;contextUntil?:string;summary?:GuideResult["summary"]};
 type Exchange={message:string;answer?:GuideResult};
 class Failure extends Error {
   constructor(message:string,public status:number) {super(message);}
@@ -26,9 +28,26 @@ function feedback(error:unknown) {
   return error instanceof Failure?error.message:"Guide connection interrupted or timed out. Reopen the panel or use Explore.";
 }
 
+// Q2. Keep only the client-generated operation UUID for this tab. Storage
+// can be disabled. In that case the open panel still has its original request.
+const storageKey="nova.guide.pending";
+function readPending() {
+  try {return sessionStorage.getItem(storageKey)??undefined;}
+  catch {return undefined;}
+}
+function remember(key:string) {
+  try {sessionStorage.setItem(storageKey,key);}
+  catch { /* Storage is optional. */ }
+}
+function forget(key?:string) {
+  try {if (key && readPending()===key) sessionStorage.removeItem(storageKey);}
+  catch { /* Storage is optional. */ }
+}
+
 export function Guide({close}:{close:()=>void}) {
   const {syncGuide,cart,busy,unresolved}=useCart();
   const [retry,setRetry]=useState<Attempt>();
+  const [recovery,setRecovery]=useState<string>();
   const dialog=useRef<HTMLDialogElement>(null);
   const feed=useRef<HTMLDivElement>(null);
   const input=useRef<HTMLInputElement>(null);
@@ -49,7 +68,16 @@ export function Guide({close}:{close:()=>void}) {
         csrf.current=session.csrf;
         if (current) syncGuide(session);
       }
-      if (current) setAccess(status);
+      if (!current) return;
+      setAccess(status);
+      const key=readPending();
+      if (key && status?.expiresAt && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(key)) {
+        setRecovery(key);
+        setError("An earlier request was interrupted. Check for a committed addition before repeating it.");
+      } else if (key) {
+        forget(key);
+        setError("The original request cannot be verified. Inspect your cart before repeating it.");
+      }
     }
     check().catch(e=>{if(current)setError(feedback(e));}).finally(()=>{if(current)setPending("");});
     return ()=>{current=false;panel.close();};
@@ -80,16 +108,25 @@ export function Guide({close}:{close:()=>void}) {
   async function act(action:"submit"|"reset"|"end"|"confirm"|"cancel"|"retry") {
     if (pending) return;
     const message=input.current?.value.trim()??"";
-    if (action==="submit" && (!message || retry || reviewing)) return;
+    if (action==="submit" && (!message || retry || recovery || reviewing)) return;
     setError("");
     setPending(action==="submit" && live?"Checking the catalog…":action==="confirm"?"Confirming addition…":"Updating Guide…");
     let attempt:Attempt|undefined;
     try {
       if (action==="reset" || action==="end") {
         await request(action==="end"?"session":"context","DELETE",csrf.current,{});
+        forget(recovery??retry?.key);
+        setRecovery(undefined);
         setHistory([]);
         setRetry(undefined);
         setAccess(action==="end"?{enabled:true}:{enabled:true,expiresAt:access?.expiresAt});
+      } else if (action==="retry" && recovery) {
+        const receipt=await request<Receipt>("recovery","POST",csrf.current,{operationKey:recovery},recovery);
+        if (!receipt || receipt.operationKey!==recovery) throw new Error();
+        syncGuide({csrf:csrf.current,cart:receipt.cart});
+        if (dialog.current?.open) forget(recovery);
+        setRecovery(undefined);
+        setError(receipt.text);
       } else if (!live) {
         const session=await bootstrap();
         csrf.current=session.csrf;
@@ -107,22 +144,28 @@ export function Guide({close}:{close:()=>void}) {
         if (!attempt) return;
         const next=action==="submit"?[...history.slice(-5),{message}]:history;
         setHistory(next);
+        if (action==="submit" || action==="confirm") remember(attempt.key);
         const answer=await request<GuideResult>(attempt.path,"POST",csrf.current,attempt.body,attempt.key);
         if (!answer) throw new Error();
+        if (dialog.current?.open) forget(attempt.key);
         if (answer.mutation) syncGuide({csrf:csrf.current,cart:answer.mutation.cart});
         setHistory([...next.slice(0,-1),{message:attempt.message,answer}]);
-        setAccess({...access!,priorTurnId:answer.turnId,contextUntil:answer.expiresAt});
+        setAccess({...access!,priorTurnId:answer.turnId,contextUntil:answer.expiresAt,summary:answer.summary??access?.summary});
         setRetry(undefined);
       }
       if (input.current) input.current.value="";
     } catch(e) {
       if (attempt && (!(e instanceof Failure) || e.status>=500)) {
         setRetry(attempt);
-        setError(e instanceof Failure?e.message:"Connection interrupted. Check the original request before repeating it.");
+        const warning=readPending()!==attempt.key?" Keep the panel open to check this request.":"";
+        setError((e instanceof Failure?e.message:"Connection interrupted. Check the original request before repeating it.")+warning);
         return;
       }
+      forget(attempt?.key);
       setRetry(undefined);
       if (e instanceof Failure && e.status===401) {
+        forget(recovery);
+        setRecovery(undefined);
         setAccess({enabled:true});
         setHistory([]);
       } else if (proposal && attempt?.path.startsWith("actions/")) {
@@ -150,10 +193,19 @@ export function Guide({close}:{close:()=>void}) {
         <p>{access.enabled?"Enter your one-time code for up to eight hours of access.":"Guide is currently disabled."} Explore and your cart are always available.</p></div>}
       {live && !history.length && <div><h3>{access?.priorTurnId?"Continue your search":"What are you looking for?"}</h3>
         <p>{access?.priorTurnId?"Your previous filters are still active. Reset to start fresh.":"Try “keyboards under ₹4,000”, then “wireless only”. You can also ask to see your cart."}</p></div>}
+      {live && access?.summary && (access.summary.filters || access.summary.results.length>0) &&
+        <details className="guide-context"><summary>Active search</summary>
+          {access.summary.filters && <p>{access.summary.filters}</p>}
+          {access.summary.results.length>0 && <ol>{access.summary.results.map(({name,option},index)=>
+            <li key={index}>{name}{option?" · "+option:""}</li>)}</ol>}
+        </details>}
       {history.map(({message,answer},index)=><div key={answer?.turnId??index}>
         <p className="guide-mine">{message}</p>
         {answer && <><p>{answer.text}</p>
-          {answer.products.map(product=><ProductCard key={product.sku} product={product} onInspect={()=>dialog.current?.close()}/>)}</>}
+          {answer.products.map((product,position)=><div key={product.sku}>
+            <span className="result-number">Result {position+1}</span>
+            <ProductCard product={product} onInspect={()=>dialog.current?.close()}/>
+          </div>)}</>}
       </div>)}
     </div>
     {proposal && (reviewing ? <section className="guide-review" aria-label="Review addition">
@@ -167,11 +219,11 @@ export function Guide({close}:{close:()=>void}) {
         <button disabled={blocked || !!retry} onClick={()=>act("confirm")}>Confirm addition</button>
       </div>
     </section> : <p role="status">Proposal expired. Request a fresh review.</p>)}
-    {retry && <button className="guide-retry" disabled={blocked} onClick={()=>act("retry")}>Check original request</button>}
+    {(retry || recovery) && <button className="guide-retry" disabled={blocked} onClick={()=>act("retry")}>Check original request</button>}
     <div role="status" className="guide-status">{pending || error || history.at(-1)?.answer?.text && <span className="sr-only">{history.at(-1)?.answer?.text}</span>}</div>
     {access?.enabled && <>
       <p className="guide-note">Simulated locally. No external AI processing. Avoid personal information. Filters expire after 30 minutes.</p>
-      {!reviewing && !retry && <form onSubmit={e=>{e.preventDefault();void act("submit");}}>
+      {!reviewing && !retry && !recovery && <form onSubmit={e=>{e.preventDefault();void act("submit");}}>
         <input key={String(live)} ref={input} aria-label={live?"Message Guide":"Invitation code"}
           type={live?"text":"password"} autoComplete="off" required maxLength={live?1000:43}
           placeholder={live?"Describe what you need…":"One-time invitation code"} readOnly={!!pending}/>

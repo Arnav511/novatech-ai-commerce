@@ -1,0 +1,83 @@
+import {expect,test} from "@playwright/test";
+import AxeBuilder from "@axe-core/playwright";
+
+test("M7 catalog, keyboard inspection, Guide and reflow",async({page},info)=>{
+  test.setTimeout(75000);
+  const capture=(name:string)=>page.screenshot({path:"review/m7/"+info.project.name+"-"+name+".png",animations:"disabled",fullPage:name==="home"});
+  const fit=async()=>expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  const axe=async()=>{
+    const {violations}=await new AxeBuilder({page}).analyze();
+    expect(violations.filter(v=>v.impact==="critical"||v.impact==="serious").map(v=>v.id)).toEqual([]);
+  };
+  await page.goto("/");
+  const featured=page.getByRole("region",{name:"Featured Products"});
+  await expect(featured.getByRole("article")).toHaveCount(6);
+  await fit();
+  await capture("home");
+
+  await page.getByRole("link",{name:"Content creation",exact:true}).click();
+  await expect(page.getByRole("link",{name:"Inspect Edit Monitor"})).toBeVisible();
+  await page.goto("/products");
+  await expect(page.getByRole("region",{name:"Matching products"}).getByRole("article")).toHaveCount(30);
+  await fit();
+  await axe();
+  await capture("listing");
+  if (info.project.name==="mobile") {
+    const filters=page.getByRole("button",{name:"Filters",exact:true});
+    await filters.focus();
+    await page.keyboard.press("Enter");
+    const filterDialog=page.getByRole("dialog",{name:"Product filters"});
+    await expect(filterDialog).toBeVisible();
+    expect(await filterDialog.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
+    await axe();
+    await page.keyboard.press("Escape");
+    await expect(filters).toBeFocused();
+  }
+  const categories=page.locator(".scopes");
+  await categories.getByRole("link",{name:"Keyboards"}).click();
+  await expect(page.getByRole("region",{name:"Matching products"}).getByRole("article")).toHaveCount(10);
+  const inspect=page.getByRole("link",{name:"Inspect Signal 75"});
+  await inspect.focus();
+  await page.keyboard.press("Enter");
+  const detail=page.getByRole("dialog",{name:"Product inspection"});
+  await expect(detail.getByRole("heading",{name:"Signal 75",exact:true})).toBeVisible();
+  await expect(detail.getByRole("radio",{name:"Blue"})).toBeChecked();
+  await detail.getByRole("radio",{name:"White"}).check();
+  await expect(detail.getByRole("button",{name:"Sold out"})).toBeDisabled();
+  await axe();
+  await capture("inspection");
+  await page.keyboard.press("Escape");
+  await expect(inspect).toBeFocused();
+
+  await page.getByRole("button",{name:"Guide",exact:true}).click();
+  const guide=page.getByRole("dialog",{name:"Shopping Guide"});
+  const code=guide.getByLabel("Invitation code");
+  await code.fill(process.env["PW_GUIDE_"+info.project.name]!);
+  await code.press("Enter");
+  const input=guide.getByLabel("Message Guide");
+  await input.fill("headphones with mic at most 899");
+  await input.press("Enter");
+  await expect(guide.getByRole("link",{name:"Inspect Campus Wire"})).toBeVisible();
+  await expect(guide.getByText("Result 1",{exact:true})).toBeVisible();
+  await guide.getByText("Active search",{exact:true}).click();
+  await expect(guide.locator(".guide-context")).toContainText("Campus Wire");
+  await axe();
+  await capture("guide");
+  await input.fill("Review one Campus Wire black");
+  await input.press("Enter");
+  await expect(guide.getByRole("region",{name:"Review addition"})).toContainText("HP-CAMPUS");
+  await axe();
+  await guide.getByRole("button",{name:"Cancel",exact:true}).click();
+  await expect(guide.getByText(/Canceled. Your cart/).first()).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("button",{name:"Guide",exact:true})).toBeFocused();
+  const cartButton=page.getByRole("button",{name:/Open cart/});
+  await cartButton.focus();
+  await page.keyboard.press("Enter");
+  const cart=page.getByRole("dialog",{name:"Shopping cart"});
+  await expect(cart.getByText("Your cart is empty")).toBeVisible({timeout:10000});
+  expect(await cart.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
+  await axe();
+  await page.keyboard.press("Escape");
+  await expect(cartButton).toBeFocused();
+});

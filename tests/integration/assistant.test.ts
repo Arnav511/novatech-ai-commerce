@@ -12,7 +12,7 @@ import {cartService} from "@/services/cart";
 import {publish} from "@/services/catalog";
 import {active,cleanup,createInvite,redeem,reset,revoke,type Auth} from "@/services/assistant/access";
 import {guideTurn} from "@/services/assistant/guide";
-import {decide} from "@/services/assistant/actions";
+import {decide,lookupAddition} from "@/services/assistant/actions";
 import * as meter from "@/services/assistant/meter";
 import type {GuideResult} from "@/domain/assistant";
 import type {ActionBody} from "@/domain/guide-actions";
@@ -203,6 +203,46 @@ test("A3 A4 direct addition bypasses provider, exact recovery after connection r
   expect((await send(auth,message,null,provider,key)).mutation?.replayed).toBe(true);
   expect((await cart(auth)).count).toBe(2);
   expect((await pool.query("select stock from variant where sku='KB-BLUE'")).rows[0].stock).toBe(2);
+});
+
+test("M7 A4 G3 Q2 receipt lookup is repeatable, read only and scoped to a consumed Guide addition",async()=>{
+  const auth=await join(),key=randomUUID();
+  const initial=await send(auth,"Add 1 KB-BLUE",null,undefined,key);
+  const lookup=()=>lookupAddition(db,auth,key);
+  const first=await lookup();
+  expect(first).toMatchObject({operationKey:key,committedRevision:"1",cart:initial.mutation!.cart});
+  expect(await lookup()).toEqual(first);
+  await expect(lookupAddition(db,auth,randomUUID())).rejects.toMatchObject({status:404});
+  await expect(lookupAddition(db,auth,"changed")).rejects.toThrow();
+  const clear=await service.mutate(auth.guest,{kind:"clear",key:randomUUID(),expected:"1"});
+  expect(await lookup()).toMatchObject({committedRevision:"1",cart:clear.cart,text:expect.stringContaining("changed")});
+  await expect(lookupAddition(db,auth,clear.operationKey)).rejects.toMatchObject({status:404});
+  await reset(db,auth);
+  await expect(lookup()).rejects.toMatchObject({status:404});
+  const manualAdd=await service.mutate(auth.guest,{kind:"add",key:randomUUID(),expected:"2",sku:"KB-BLUE",
+    quantity:1,seenPrice:"3299.50",seenVariantRevision:first.cart.lines[0].variantRevision});
+  await expect(lookupAddition(db,auth,manualAdd.operationKey)).rejects.toMatchObject({status:404});
+  expect(await cart(auth)).toEqual(manualAdd.cart);
+});
+
+test("M7 A4 Q1 confirmed receipts reject wrong, replaced or expired identities and expired context",async()=>{
+  const auth=await join(),alien=await join(),key=randomUUID(),proposal=await review(auth);
+  await expect(lookupAddition(db,auth,key)).rejects.toMatchObject({status:404});
+  const answer=await respond(auth,proposal,key);
+  const lookup=()=>lookupAddition(db,auth,key);
+  expect((await lookup()).cart).toEqual(answer.mutation!.cart);
+  await expect(lookupAddition(db,alien,key)).rejects.toMatchObject({status:404});
+  await expect(lookupAddition(db,{...alien,guest:auth.guest},key)).rejects.toMatchObject({status:401});
+  const next=await invite();
+  const replacement=await redeem(db,auth.guest,next.code,next.id);
+  await expect(lookupAddition(db,{guest:auth.guest,session:replacement.session},key)).rejects.toMatchObject({status:404});
+  await pool.query("update turn set expires_at=now() where id=$1",[proposal.turnId]);
+  await expect(lookup()).rejects.toMatchObject({status:404});
+  await pool.query("update session set expires_at=now() where secret_digest=$1",[mac("session",auth.session)]);
+  await expect(lookup()).rejects.toMatchObject({status:401});
+  expect(await cart(auth)).toEqual(answer.mutation!.cart);
+  await pool.query("update guest set last_active_at=now()-interval '721 hours',expires_at=now()-interval '1 hour' where token_digest=$1",[mac("identity",auth.guest)]);
+  await expect(lookupAddition(db,{guest:auth.guest,session:replacement.session},key)).rejects.toMatchObject({status:401});
 });
 
 test("A3 Q6 references and unsupported intent leave authority with the shopper",async()=>{

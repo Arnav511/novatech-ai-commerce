@@ -23,7 +23,7 @@ export function ProductDetail({product:p,initial}:{product:InspectionProduct;ini
     .sort((a,b)=>Number(!!b.variantId)-Number(!!a.variantId));
   return <div className="detail-grid">
     <div className="detail-gallery">{gallery.length ? gallery.map(m=>
-      <ProductMedia key={m.src+":"+m.variantId+":"+m.alt} src={m.src} alt={m.alt} category={p.category}/>)
+      <ProductMedia key={m.src+":"+m.variantId+":"+m.alt} src={m.src} alt={m.alt} category={p.category} shared={!m.variantId}/>)
       : <ProductMedia category={p.category}/>}</div>
     <div className="detail-copy">
       <p className="detail-category">{p.categoryName} · Synthetic catalog</p>

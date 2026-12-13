@@ -87,6 +87,14 @@ test("Q1 Q2 no anonymous, cross-origin or forged Guide writes",async({request,ba
       data:{decision:"confirm",turnId:randomUUID(),proof:"a".repeat(43),expected:"0"}});
     expect(decision.status()).toBe(status);
     expect(decision.headers()["cache-control"]).toContain("no-store");
+    const receipt=await request.post("/api/assistant/recovery",{headers:{
+      Origin:origin!,"X-Cart-CSRF":proof},data:{operationKey:randomUUID()}});
+    expect(receipt.status()).toBe(status);
+    expect(receipt.headers()["cache-control"]).toContain("no-store");
+  }
+  for (const data of [{operationKey:"forged"},{operationKey:randomUUID(),decision:"confirm"}]) {
+    const response=await request.post("/api/assistant/recovery",{headers:{Origin:baseURL!,"X-Cart-CSRF":csrf},data});
+    expect(response.status()).toBe(422);
   }
 });
 
@@ -174,18 +182,46 @@ test("M6 A3 A4 G3 Q5 Q6 deterministic direct and reviewed journeys",async({page}
   await expect(openCart).toHaveAccessibleName("Open cart, 2 items");
   await guide.click();
   await ask("I want 1 MS-DESK");
+  const attempts:string[]=[];
   await page.route("**/api/assistant/actions/*",async route=>{
+    attempts.push(route.request().headers()["idempotency-key"]);
     const response=await route.fetch();
     expect(response.status()).toBe(200);
     await route.abort("failed");
-  },{times:1});
+  },{times:2});
   await confirm.focus();
   await page.keyboard.press("Enter");
   const recover=panel.getByRole("button",{name:"Check original request"});
   await expect(recover).toBeVisible();
   await capture("recovery");
+  // M6 same-key retry also loses its successful response. M7 can now
+  // reconcile through a read-only check after dismissal and a full reload.
   await recover.click();
+  await expect.poll(()=>attempts.length).toBe(2);
+  await expect(recover).toBeEnabled();
+  expect(attempts[1]).toBe(attempts[0]);
+  const stored=()=>page.evaluate(()=>sessionStorage.getItem("nova.guide.pending"));
+  expect(await stored()).toBe(attempts[0]);
+  await close();
+  await guide.click();
+  await expect(recover).toBeVisible();
+  await page.reload();
+  let writes=0;
+  page.on("request",request=>{
+    if (/\/api\/assistant\/(turns|actions\/)/.test(request.url())) writes++;
+  });
+  await guide.click();
+  await expect(recover).toBeVisible();
+  await expect(panel.getByText("I want 1 MS-DESK")).toHaveCount(0);
+  const lookup=page.waitForResponse(response=>response.url().endsWith("/api/assistant/recovery"));
+  await recover.click();
+  const receipt=await lookup;
+  expect(receipt.request().postDataJSON()).toEqual({operationKey:attempts[0]});
+  expect(receipt.status()).toBe(200);
+  expect(receipt.headers()["cache-control"]).toContain("no-store");
   await expect(panel.getByText(/committed once/).first()).toBeVisible();
+  expect(await stored()).toBeNull();
+  expect(writes).toBe(0);
   await close();
   await expect(openCart).toHaveAccessibleName("Open cart, 3 items");
   await openCart.click();

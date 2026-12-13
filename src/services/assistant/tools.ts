@@ -51,6 +51,9 @@ export function describe(s:Search) {
     s.max && (s.maxInclusive?"at most ":"under ")+formatPrice(money(s.max)),
     ...s.conditions.filter(c=>c.strength==="required").map(label)].filter(Boolean).join(" · ");
 }
+export function summarize(context:import("@/domain/assistant").Context) {
+  return {filters:describe(context.search),results:(context.terms??[]).map(t=>({name:t.name??t.sku,option:t.option}))};
+}
 function label(c:Condition) {
   const symbol={exclude:"excluding",in:"",eq:"",lt:"<",lte:"≤",gt:">",gte:"≥"}[c.operator];
   const name=labels[c.code]??c.code;

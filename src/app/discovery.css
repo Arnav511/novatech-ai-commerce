@@ -59,6 +59,9 @@
 .result-toolbar form{flex-wrap:nowrap}
 .product-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(215px,100%),1fr));gap:var(--gap)}
 .product-grid>.product-card{max-width:420px}
+.result-toolbar,.result-toolbar form{flex-wrap:wrap}
+.card-copy h3,.detail-copy h1,.variant-picker label{overflow-wrap:anywhere}
+.product-media>.shared-photo{background:var(--night);padding:4px 7px;border-radius:5px}
 .empty{padding:32px 20px}.empty h2{font-size:24px;margin:0}.empty a{display:inline-block;margin-top:14px}
 .mobile-filter-trigger{display:none}
 dialog::backdrop{background:#04091bb8;backdrop-filter:blur(8px)}

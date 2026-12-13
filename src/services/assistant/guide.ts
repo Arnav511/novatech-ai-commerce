@@ -15,7 +15,7 @@ import {mac} from "@/server/security/guest";
 import {active,latest,type Auth} from "./access";
 import {reserve,settle,syntheticRates,traffic,type Tx} from "./meter";
 import {clarify,checkSize,fakeProvider,payload,unavailable,type Provider,type Input} from "./provider";
-import {execute,type Evidence} from "./tools";
+import {execute,summarize,type Evidence} from "./tools";
 
 const question:Evidence={decision:clarify,products:[],
   text:"What are you shopping for? Try “keyboards under ₹4,000” or “show my cart”. I can only read the catalog and your cart."};
@@ -111,7 +111,7 @@ export async function guideTurn(db:Database,auth:Auth,key:string,request:TurnBod
   if (admission.recovered) return admission.recovered;
   const {row,replay,context}=admission;
   try {
-    const action=recognize(body.message,context?.refs??[]);
+    const action=recognize(body.message,context?.refs??[],context?.terms);
     if (action && !replay) {
       const previous=context??{search:emptySearch,refs:[]};
       if (action.direct) return await issue(db,auth,row,body,previous,admission.revision);
@@ -127,17 +127,19 @@ export async function guideTurn(db:Database,auth:Auth,key:string,request:TurnBod
     await db.transaction(tx=>verify(tx,auth,row.id,replay?"done":"pending"));
     const current=call?await execute(db,auth.guest,search,call,call):{...question,text:clarification(body.message,context?.refs??[])};
     if (!isDeepStrictEqual(current.decision,decision)) throw stale();
+    const listing=call?.name==="search_products" || call?.name==="get_variant";
+    const refs=listing?decision.skus:context?.refs??[];
+    const terms=listing?current.products.map(({sku,variantId,stock,price,revision,name,facts})=>({
+      sku,variantId,stock,price,revision,name,option:facts.find(f=>f.startsWith("Colour "))?.slice(7),
+    })):context?.terms;
     await db.transaction(async tx=>{
       await verify(tx,auth,row.id,replay?"done":"pending");
       if (!replay) {
-        const listing=call?.name==="search_products" || call?.name==="get_variant";
-        const refs=listing?decision.skus:context?.refs??[];
-        const terms=listing?current.products.map(({sku,variantId,stock,price,revision})=>({sku,variantId,stock,price,revision})):context?.terms;
         await tx.update(turns).set({state:"done",result:{decision,call},context:{search,refs,terms}}).where(eq(turns.id,row.id));
       }
     });
     return {turnId:row.id,kind:decision.kind,products:current.products,text:current.text,simulated:true,
-      expiresAt:row.expiresAt.toISOString()};
+      expiresAt:row.expiresAt.toISOString(),summary:summarize({search,refs,terms})};
   } catch (error) {
     if (!replay) await db.update(turns).set({state:"failed"}).where(and(eq(turns.id,row.id),eq(turns.state,"pending")));
     throw error;

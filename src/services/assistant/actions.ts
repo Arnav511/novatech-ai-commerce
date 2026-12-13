@@ -1,16 +1,16 @@
 import "server-only";
 import {randomUUID,timingSafeEqual} from "node:crypto";
 import {isDeepStrictEqual} from "node:util";
-import {and,eq} from "drizzle-orm";
+import {and,eq,gt} from "drizzle-orm";
 import {z} from "zod";
 import {GuideError,stale,timeout,type Context,type GuideResult,type TurnBody} from "@/domain/assistant";
 import {decisionBody,recognize,type ActionBody} from "@/domain/guide-actions";
 import {decimal,type Mutation} from "@/domain/cart";
 import {formatPrice} from "@/domain/discovery";
-import {authorizations,turns} from "@/server/db/schema";
+import {authorizations,receipts,turns} from "@/server/db/schema";
 import type {Database} from "@/server/db/connection";
 import {mac,validToken} from "@/server/security/guest";
-import {cartService,commitChange,replay,type Owner} from "@/services/cart";
+import {cartService,commitChange,replay,snapshot,type Owner} from "@/services/cart";
 import {active,type Auth} from "./access";
 import {clock,type Tx} from "./meter";
 import {quote} from "./tools";
@@ -52,6 +52,29 @@ function proposal(turn:Turn,a:Action,t:Terms):GuideResult {
 function directDigest(turn:Turn) {
   return mac("receipt",JSON.stringify(["direct",turn.sessionId,turn.id,turn.inputMac.toString("hex")]));
 }
+
+// A4 Q1–Q2. A tab may retain only a lookup key. Require the original live
+// session and a consumed Guide grant. Never dispatch, reissue or renew here.
+export async function lookupAddition(db:Database,auth:Auth,key:string) {
+  z.uuid().parse(key);
+  return cartService(db).owned(auth.guest,async(tx,owner)=>{
+    const access=await active(tx,auth);
+    const [receipt]=await tx.select({revision:receipts.committedRevision,sku:authorizations.sku,
+      quantity:authorizations.quantity}).from(receipts)
+      .innerJoin(authorizations,eq(authorizations.id,receipts.authorizationId))
+      .innerJoin(turns,eq(turns.id,authorizations.turnId))
+      .where(and(eq(receipts.cartId,owner.cartId),eq(receipts.requestKey,key),eq(receipts.kind,"add"),
+        eq(authorizations.cartId,owner.cartId),eq(authorizations.state,"used"),eq(turns.sessionId,access.id),
+        eq(turns.state,"done"),gt(turns.expiresAt,new Date(access.now))));
+    if (!receipt) throw new GuideError("UNKNOWN",404,
+      "No addition confirmed. Check again or inspect your cart before using Reset to continue.");
+    const cart=await snapshot(tx,owner);
+    const text=receipt.quantity+" × "+receipt.sku+" committed once."+
+      (receipt.revision!==owner.revision?" Your cart has changed since then.":"");
+    return {operationKey:key,committedRevision:String(receipt.revision),text,cart};
+  });
+}
+
 async function consume(tx:Tx,owner:Owner,turn:Turn,a:Action,key:string,digest:Buffer,t:Terms) {
   if (!matches(a,t) || !timingSafeEqual(signature(a,turn,owner),a.proofMac)) throw changed();
   const mutation=await commitChange(tx,owner,{kind:"add",key,sku:a.sku,quantity:a.quantity,
@@ -80,7 +103,7 @@ export async function issue(db:Database,auth:Auth,row:Turn,body:TurnBody,context
     const access=await active(tx,auth);
     const [turn]=await tx.select().from(turns).where(and(eq(turns.id,row.id),eq(turns.sessionId,access.id))).for("update");
     if (!turn || turn.state!=="pending" || !turn.inputMac.equals(mac("turn",JSON.stringify(body)))) throw stale();
-    const intent=recognize(body.message,context.refs);
+    const intent=recognize(body.message,context.refs,context.terms);
     if (!intent || intent.direct===!!review) throw forbidden();
     if (owner.revision!==revision || (body.cartRevision!==undefined && body.cartRevision!==String(revision))) throw changed();
     const t=await quote(tx,owner,intent.args);

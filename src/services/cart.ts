@@ -29,7 +29,7 @@ async function lockOwner(tx:Transaction,token:string):Promise<Owner|null> {
   return {guestId:guest.id,cartId:cart.id,revision:cart.revision,expiresAt:live.expiresAt};
 }
 
-async function snapshot(tx:Transaction,owner:Owner):Promise<CartView> {
+export async function snapshot(tx:Transaction,owner:Owner):Promise<CartView> {
   const rows=await tx.select({
     productId:products.id, name:products.name, category:categories.slug, sku:variants.sku,
     price:variants.pricePaise, revision:variants.revision, stock:variants.stock,
