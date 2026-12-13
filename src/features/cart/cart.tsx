@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { ShoppingCart } from "lucide-react";
 import type { Bootstrap, CartView, Selection } from "@/domain/cart";
 import { bootstrap, commit, prepare, readCart, RequestFailure, uncertain, type Edit, type Pending } from "./client";
@@ -10,6 +10,7 @@ type Notice={text:string;error:boolean;sku?:string};
 type State={
   cart?:CartView; busy:boolean; busySku?:string; notice?:Notice; unresolved:boolean;
   open:()=>void; edit:(change:Edit)=>void; reconcile:()=>void;
+  syncGuide:(confirmed:Bootstrap)=>void;
 };
 const CartContext=createContext<State|null>(null);
 export function useCart() {
@@ -128,7 +129,13 @@ export function CartProvider({children,hasGuest}:{children:React.ReactNode;hasGu
     show(true);
     if (!pending.current) void edit({kind:"touch"});
   }
-  return <CartContext.Provider value={{cart,busy,busySku,notice,open,edit,unresolved,reconcile:()=>void edit()}}>
+  const syncGuide=useCallback((confirmed:Bootstrap)=>{
+    if (session.current?.csrf===confirmed.csrf && BigInt(session.current.cart.revision)>BigInt(confirmed.cart.revision)) return;
+    generation.current++;
+    session.current=confirmed;
+    setCart(confirmed.cart);
+  },[]);
+  return <CartContext.Provider value={{cart,busy,busySku,notice,open,edit,unresolved,syncGuide,reconcile:()=>void edit()}}>
     {children}
     {visible ? <CartDrawer close={()=>show(false)}/> : <div className="cart-toast" aria-live="polite"><Feedback/></div>}
   </CartContext.Provider>;

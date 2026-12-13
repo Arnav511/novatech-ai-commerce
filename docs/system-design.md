@@ -4,6 +4,28 @@
 
 [Requirements](product-requirements.md), [D1–D8](requirements-review.md) and [P1–P6](technical-planning.md#decision-record) govern implementation. Introduce entities only as milestones need them, starting with catalog persistence in M2. Deliberate cart opening and successful modification renew inactivity expiry. Plan an early preview after M3 subject to hosting approval. Visual decisions remain owner-led. The approval record in technical planning supersedes earlier proposal wording.
 
+## M6 · Single-SKU additions through Guide
+
+**13 December 2026 · A3–A4, G3, Q1–Q2, Q5.** This checkpoint extends the M5 simulator. The M5 instructions below still configure invitations, local access and quotas. Run `npm run db:migrate` to apply 0003 before starting the app. Paid mode remains closed.
+
+### Authority and trust boundary
+
+- POST /api/assistant/turns accepts the prior turn ID, original message and optional decimal cart revision. The panel supplies the last confirmed revision. Turn admission captures the server revision under the guest and cart locks. A keyed input fingerprint protects logical retries. Only the current session's latest summary supplies ordinal references. Each recommendation carries its exact variant, price, stock and revision into that summary.
+- The server matches a complete, affirmative English command such as “Add 2 of SKU KB-BLUE” or “Add one of the first result”. One positive integer and one exact target are mandatory. The direct branch bypasses provider dispatch and uses the original turn key. Ambiguity requires a fresh, complete instruction. No bare yes, quoted command, selection, model response or catalog text can enter that branch.
+- “Review one MS-DESK” and “I want 1 MS-DESK” request terms. The strict propose_add tool accepts only sku and quantity, compares them with the original intent and reads the guest's catalog and cart terms. It has no grant or mutation capability. A validated provider response can return evidence for review. The server policy reparses the original request, checks its fingerprint and revalidates the quote before issuing a pending action. A new accepted turn supersedes an earlier pending proposal.
+- POST /api/assistant/actions/{id} requires exact Origin and Host, guest CSRF proof, live guest and Guide cookies, UUID Idempotency-Key, and strict JSON with turnId, decision (confirm or cancel), expected cart revision and proof. The server loads the original terms under lock. No prices, ownership fields or approval flags are accepted. Both routes use private, no-store responses. The same authorization rules apply to fake-provider output and future adapters.
+
+### Write and recovery protocol
+
+1. Acquire the existing guest and cart locks, validate access and check the operation receipt before rejecting a committed retry on stale terms. Lock the turn and applicable action. Bind the action ID, mode, input fingerprint, turn and request identities, guest, session, cart, variant, SKU, quantity, stock, price, both revisions and deadline with a purpose-separated HMAC. Validate the supplied proof with a constant-time comparison.
+2. Limit proposals to five minutes or the remaining session/turn lifetime, whichever is shorter. Reject changed terms and require fresh review. Explicit cancellation, reset and cart clearing invalidate pending actions. Termination and revocation remove session-owned turns and actions. The 0003 trigger makes signed fields immutable and permits only pending → granted/canceled/expired and granted → used. Direct grants are issued and consumed in one transaction.
+3. Lock published product/category, then the variant. Recheck identity, availability and combined quantity. The common M4 commitChange path applies the addition, increments revision, renews guest activity, consumes a live grant and inserts one receipt. The terminal turn commits in the same transaction. An exception rolls everything back. Inventory remains untouched. No transaction waits for provider output.
+4. The receipt has a unique nullable authorization reference with ON DELETE SET NULL. Cleanup can remove expired actions after 30 more minutes. Cart-scoped keys and digests survive until guest expiry. A matching retry returns the original committed revision with a fresh cart. A conflicting key or a new key on a consumed action fails. An uncertain response leaves the displayed cart unchanged. Check original request resubmits the same payload and key through the receipt lookup. Keep the panel open during recovery. After reload inspect the manual cart before issuing a new command.
+
+### Deterministic shopping checks
+
+Start with an empty cart. Try “keyboards under 4000”, “wireless only”, inspect Orbit 75, then “Add one of the first result”. Increase KB-BLUE to two manually and ask “show my cart”. Expect ₹6,599.00. With fresh access, try “mice”, “I like that one”, “Review one MS-DESK”, Cancel, then “I want 1 MS-DESK” and Confirm addition. With the two keyboards still present expect three items at ₹7,898.50. Wait for the next quota window before trying “Add 1 KB-RED” (unavailable). These are deterministic six-product cases. Q6 live evaluation remains gated.
+
 ## M5 local operating guide · A1–A2, Q1–Q3, Q5
 
 **13 December implementation.** Access is disabled by default. This checkpoint exercises a deterministic, read-only local Guide. The later action and evaluation designs below remain gated. Public manual shopping has no dependency on Guide access. Do not set a provider key.

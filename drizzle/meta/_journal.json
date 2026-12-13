@@ -22,6 +22,13 @@
       "when": 1797149520558,
       "tag": "0002_assistant_foundation",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1797153332167,
+      "tag": "0003_guide_authorization",
+      "breakpoints": true
     }
   ]
 }

@@ -1,5 +1,9 @@
 # Owner direction · 10 December 2026
 
+## M6 · Reviewed additions, 13 December
+
+Within the existing Guide dialog, show one glass review surface with the product and variant first. Show exact SKU, current stock, added units, unit price, resulting line quantity and total, and local expiry before Confirm addition and Cancel. The total includes matching units already in the cart. Keep controls keyboard accessible and announce status. Use the shared glow token, a restrained pointer press and the existing reduced-motion rules. While a decision is pending, prevent resubmission. An uncertain outcome offers Check original request with the same operation key. Only committed state updates the navbar. Leave the drawer closed until the shopper opens it. Direct commands skip the card. Support a fresh review after cancellation, changed terms or expiry. No change to dock composition, inspection or manual cart layout.
+
 ## M5 · Local Guide interaction, 13 December
 
 Guide opens a native glass dialog from the existing dock. Explore stays available after dismissal. Show an invitation state before access, label local simulation throughout and keep the latest six exchanges only while the panel is mounted. Announce pending, result and failure states, allow Escape and restore focus. Reset clears search context. End session also terminates access. Product cards show the exact matching SKU, recorded facts, current price and any unmet preferences. Selecting a card dismisses Guide before inspection so the dialogs never compete. A reopened Guide can refine active filters without replaying chat text. The visual reference, dock layout, cart and manual product discovery remain unchanged. More elaborate chat visuals, figurine, voice and 3D stay deferred.

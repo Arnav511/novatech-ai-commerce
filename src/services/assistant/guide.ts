@@ -6,7 +6,11 @@ import {contextSchema,decisionSchema,GuideError,invalid,limits,stale,timeout,tur
   type GuideResult,type TurnBody,type ToolCall,type Search} from "@/domain/assistant";
 import {interpret} from "@/domain/guide-intent";
 import type {Database} from "@/server/db/connection";
-import {turns} from "@/server/db/schema";
+import {turns,authorizations} from "@/server/db/schema";
+import {cartService} from "@/services/cart";
+import {clarification,recognize} from "@/domain/guide-actions";
+import {emptySearch} from "@/domain/assistant";
+import {issue,recoverTurn} from "./actions";
 import {mac} from "@/server/security/guest";
 import {active,latest,type Auth} from "./access";
 import {reserve,settle,syntheticRates,traffic,type Tx} from "./meter";
@@ -17,7 +21,7 @@ const question:Evidence={decision:clarify,products:[],
   text:"What are you shopping for? Try “keyboards under ₹4,000” or “show my cart”. I can only read the catalog and your cart."};
 
 async function start(db:Database,auth:Auth,key:string,body:TurnBody,network:string) {
-  return db.transaction(async tx=>{
+  return cartService(db).owned(auth.guest,async(tx,cart)=>{
     const access=await active(tx,auth);
     const owner=eq(turns.sessionId,access.id);
     const inputMac=mac("turn",JSON.stringify(body));
@@ -26,7 +30,11 @@ async function start(db:Database,auth:Auth,key:string,body:TurnBody,network:stri
     const [old]=await tx.select().from(turns).where(and(owner,eq(turns.requestKey,key)));
     const prior=await latest(tx,access.id,access.now);
     if (old) {
-      if (!old.inputMac.equals(inputMac) || prior?.id!==old.id || old.state!=="done") throw stale();
+      if (!old.inputMac.equals(inputMac)) throw stale();
+      if (old.state==="reset" || z.object({kind:z.enum(["added","proposal","canceled","expired"])}).safeParse(old.result).success) {
+        return {recovered:await recoverTurn(tx,cart,old)};
+      }
+      if (prior?.id!==old.id || old.state!=="done") throw stale();
       return {row:old,replay:true as const,context:contextSchema.parse(old.context)};
     }
     if ((prior?.id??null)!==body.priorTurnId) throw stale();
@@ -34,9 +42,11 @@ async function start(db:Database,auth:Auth,key:string,body:TurnBody,network:stri
     if (busy) throw new GuideError("BUSY",409,"Another Guide request is in progress. Please wait.");
     const context=prior?contextSchema.parse(prior.context):undefined;
     await traffic(tx,access.now,access.inviteId,access.role,network);
+    if (prior) await tx.update(authorizations).set({state:"canceled"}).where(and(
+      eq(authorizations.turnId,prior.id),eq(authorizations.state,"pending")));
     const [row]=await tx.insert(turns).values({sessionId:access.id,requestKey:key,inputMac,state:"pending",
       createdAt:sql`clock_timestamp()`,expiresAt:new Date(Math.min(access.now+1800000,+access.expiresAt))}).returning();
-    return {row,replay:false as const,context};
+    return {row,replay:false as const,context,revision:cart.revision};
   });
 }
 
@@ -84,7 +94,7 @@ async function run(db:Database,auth:Auth,id:string,provider:Provider,search:Sear
     if (decision.success) {
       const expected=intent?evidence:question;
       if (!expected || !isDeepStrictEqual(expected.decision,decision.data)) throw invalid();
-      return decision.data;
+      return expected;
     }
     if (!intent || ++tools>limits.tools) throw invalid();
     await db.transaction(tx=>verify(tx,auth,id));
@@ -97,21 +107,33 @@ export async function guideTurn(db:Database,auth:Auth,key:string,request:TurnBod
   provider:Provider=fakeProvider(),network="local"):Promise<GuideResult> {
   const body=turnBody.parse(request);
   const deadline=AbortSignal.timeout(12000);
-  const {row,replay,context}=await start(db,auth,z.uuid().parse(key),body,network);
+  const admission=await start(db,auth,z.uuid().parse(key),body,network);
+  if (admission.recovered) return admission.recovered;
+  const {row,replay,context}=admission;
   try {
+    const action=recognize(body.message,context?.refs??[]);
+    if (action && !replay) {
+      const previous=context??{search:emptySearch,refs:[]};
+      if (action.direct) return await issue(db,auth,row,body,previous,admission.revision);
+      const proposal=await run(db,auth,row.id,provider,previous.search,{name:"propose_add",args:action.args},deadline);
+      if (!proposal.terms) throw invalid();
+      return await issue(db,auth,row,body,previous,admission.revision,proposal.terms);
+    }
     const {search,call}=replay
       ? {search:context.search,call:z.object({call:toolCall.nullable()}).parse(row.result).call}
       : interpret(body.message,context);
-    const decision=replay ? z.object({decision:decisionSchema}).parse(row.result).decision : await run(db,auth,row.id,provider,search,call,deadline);
+    const decision=replay ? z.object({decision:decisionSchema}).parse(row.result).decision : (await run(db,auth,row.id,provider,search,call,deadline)).decision;
     // Resolve facts again after the provider wait, including on response-loss recovery.
     await db.transaction(tx=>verify(tx,auth,row.id,replay?"done":"pending"));
-    const current=call?await execute(db,auth.guest,search,call,call):question;
+    const current=call?await execute(db,auth.guest,search,call,call):{...question,text:clarification(body.message,context?.refs??[])};
     if (!isDeepStrictEqual(current.decision,decision)) throw stale();
     await db.transaction(async tx=>{
       await verify(tx,auth,row.id,replay?"done":"pending");
       if (!replay) {
-        const refs=call?.name==="search_products"?decision.skus:context?.refs??[];
-        await tx.update(turns).set({state:"done",result:{decision,call},context:{search,refs}}).where(eq(turns.id,row.id));
+        const listing=call?.name==="search_products" || call?.name==="get_variant";
+        const refs=listing?decision.skus:context?.refs??[];
+        const terms=listing?current.products.map(({sku,variantId,stock,price,revision})=>({sku,variantId,stock,price,revision})):context?.terms;
+        await tx.update(turns).set({state:"done",result:{decision,call},context:{search,refs,terms}}).where(eq(turns.id,row.id));
       }
     });
     return {turnId:row.id,kind:decision.kind,products:current.products,text:current.text,simulated:true,

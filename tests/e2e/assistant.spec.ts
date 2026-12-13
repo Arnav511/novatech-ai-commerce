@@ -82,5 +82,123 @@ test("Q1 Q2 no anonymous, cross-origin or forged Guide writes",async({request,ba
       "Idempotency-Key":randomUUID(),"X-Forwarded-For":"203.0.113.1"},data:{message:"cart",priorTurnId:null}});
     expect(response.status()).toBe(status);
     expect(response.headers()["cache-control"]).toContain("no-store");
+    const decision=await request.post("/api/assistant/actions/"+randomUUID(),{headers:{
+      Origin:origin!,"X-Cart-CSRF":proof,"Idempotency-Key":randomUUID()},
+      data:{decision:"confirm",turnId:randomUUID(),proof:"a".repeat(43),expected:"0"}});
+    expect(decision.status()).toBe(status);
+    expect(decision.headers()["cache-control"]).toContain("no-store");
   }
+});
+
+test("M6 A3 A4 G3 Q5 Q6 deterministic direct and reviewed journeys",async({page},info)=>{
+  test.setTimeout(215000);
+  const capture=(name:string)=>page.screenshot({path:"review/m6/"+info.project.name+"-"+name+".png",animations:"disabled"});
+  await page.goto("/products");
+  const guide=page.getByRole("button",{name:"Guide",exact:true});
+  const panel=page.getByRole("dialog",{name:"Shopping Guide"});
+  const input=panel.getByLabel("Message Guide");
+  const openCart=page.getByRole("button",{name:/Open cart/});
+  const drawer=page.getByRole("dialog",{name:"Shopping cart"});
+  const close=()=>panel.getByRole("button",{name:"Close Guide"}).click();
+  async function enter(which:string) {
+    await guide.click();
+    const code=panel.getByLabel("Invitation code");
+    await code.fill(process.env["PW_GUIDE_"+info.project.name+which]!);
+    await code.press("Enter");
+    await expect(input).toBeFocused();
+  }
+  async function ask(message:string,status=200) {
+    for (let n=0;n<3;n++) {
+      await input.fill(message);
+      const response=page.waitForResponse(r=>r.url().endsWith("/api/assistant/turns"));
+      await input.press("Enter");
+      const result=await response;
+      if (result.status()!==429) {
+        expect(result.status()).toBe(status);
+        return;
+      }
+      // Both devices share the ordinary network quota. Wait only on a definite pre-admission denial.
+      await expect(panel.getByRole("status")).toContainText("limit");
+      await new Promise(resolve=>setTimeout(resolve,61000-Date.now()%60000));
+    }
+    throw new Error("Guide limit did not reopen");
+  }
+
+  await enter("A");
+  await ask("keyboards under 4000");
+  await expect(panel.getByRole("article")).toHaveCount(2);
+  await ask("wireless only");
+  await panel.getByRole("link",{name:"Inspect Orbit 75"}).last().click();
+  const inspect=page.getByRole("dialog",{name:"Product inspection"});
+  await expect(inspect.getByRole("radio",{name:"Blue"})).toBeChecked();
+  await page.keyboard.press("Escape");
+  await expect(inspect).toHaveCount(0);
+  await guide.click();
+  await ask("Add one of the first result");
+  await expect(panel.getByText(/Added 1 × Orbit 75/).first()).toBeVisible();
+  await expect(panel.getByText(/₹3,299.50 subtotal/).first()).toBeVisible();
+  await expect(panel.getByRole("button",{name:"Confirm addition"})).toHaveCount(0);
+  await capture("direct");
+  await close();
+  await expect(openCart).toHaveAccessibleName("Open cart, 1 item");
+  await openCart.click();
+  await drawer.getByRole("button",{name:"Increase KB-BLUE"}).click();
+  await expect(drawer.locator(".subtotal")).toContainText("₹6,599.00");
+  await capture("cart");
+  await drawer.getByRole("button",{name:"Close cart"}).click();
+  await guide.click();
+  await ask("show my cart");
+  await expect(panel.getByText(/KB-BLUE × 2/).first()).toBeVisible();
+  await panel.getByRole("button",{name:"End session"}).click();
+  await expect(panel.getByLabel("Invitation code")).toBeVisible();
+  await close();
+
+  await enter("B");
+  await ask("mice");
+  await expect(panel.getByRole("article")).toHaveCount(2);
+  await ask("I like that one");
+  await expect(panel.getByText(/Which exact SKU/).first()).toBeVisible();
+  await capture("ambiguous");
+  await ask("Review one MS-DESK");
+  const confirm=panel.getByRole("button",{name:"Confirm addition"});
+  await expect(confirm).toBeVisible();
+  await expect(panel.getByText(/₹1,299.50/).last()).toBeVisible();
+  await capture("proposal");
+  expect(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
+  const axe=await new AxeBuilder({page}).analyze();
+  expect(axe.violations.filter(v=>["serious","critical"].includes(v.impact??"")).map(v=>v.id)).toEqual([]);
+  await panel.getByRole("button",{name:"Cancel",exact:true}).click();
+  await expect(panel.getByText(/Canceled. Your cart/).first()).toBeVisible();
+  await capture("canceled");
+  await close();
+  await expect(openCart).toHaveAccessibleName("Open cart, 2 items");
+  await guide.click();
+  await ask("I want 1 MS-DESK");
+  await page.route("**/api/assistant/actions/*",async route=>{
+    const response=await route.fetch();
+    expect(response.status()).toBe(200);
+    await route.abort("failed");
+  },{times:1});
+  await confirm.focus();
+  await page.keyboard.press("Enter");
+  const recover=panel.getByRole("button",{name:"Check original request"});
+  await expect(recover).toBeVisible();
+  await capture("recovery");
+  await recover.click();
+  await expect(panel.getByText(/committed once/).first()).toBeVisible();
+  await close();
+  await expect(openCart).toHaveAccessibleName("Open cart, 3 items");
+  await openCart.click();
+  await expect(drawer.locator(".subtotal")).toContainText("₹7,898.50");
+  await drawer.getByRole("button",{name:"Close cart"}).click();
+  await guide.click();
+  await ask("Add 1 KB-RED",422);
+  await expect(panel.getByRole("status")).toContainText("unavailable");
+  await capture("unavailable");
+  await page.route("**/api/assistant/turns",route=>route.fulfill({status:503,json:{message:"Guide unavailable. Try Explore."}}),{times:1});
+  await ask("headphones",503);
+  await expect(panel.getByRole("status")).toContainText("Guide unavailable");
+  await close();
+  await openCart.click();
+  await expect(drawer.locator(".subtotal")).toContainText("₹7,898.50");
 });

@@ -11,6 +11,7 @@ review/m3.1/
 review/m3.2/
 review/m4/
 review/m5/
+review/m6/
 *.log
 *.pem
 *.key

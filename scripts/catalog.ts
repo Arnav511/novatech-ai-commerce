@@ -12,7 +12,7 @@ async function main() {
     if (command === "prepare-browser") {
       await migrate(db, {migrationsFolder:"drizzle"});
       await publish(db,six);
-      for (const device of ["desktop","mobile"]) {
+      for (const device of ["desktop","mobile","desktopA","desktopB","mobileA","mobileB"]) {
         const code=process.env["PW_GUIDE_"+device];
         if (code) await createInvite(db,"tester",1,code);
       }

@@ -4,7 +4,7 @@ import {z} from "zod";
 import {GuideError,roles,type Role} from "@/domain/assistant";
 import {mac,issueToken,validToken} from "@/server/security/guest";
 import type {Database} from "@/server/db/connection";
-import {guests,invites,sessions,turns} from "@/server/db/schema";
+import {guests,invites,sessions,turns,authorizations} from "@/server/db/schema";
 import {clock,redemption,type Tx} from "./meter";
 
 export type Auth={guest:string;session:string};
@@ -78,12 +78,18 @@ export async function reset(db:Database,auth:Auth,end=false) {
   await db.transaction(async tx=>{
     const {id}=await active(tx,auth);
     if (end) await tx.delete(sessions).where(eq(sessions.id,id));
-    else await tx.update(turns).set({state:"reset",context:null,result:null}).where(eq(turns.sessionId,id));
+    else {
+      await tx.update(authorizations).set({state:"canceled"}).where(and(eq(authorizations.state,"pending"),
+        sql`${authorizations.turnId} in (select id from turn where session_id=${id})`));
+      await tx.update(turns).set({state:"reset",context:null,result:null}).where(eq(turns.sessionId,id));
+    }
   });
 }
 
 export async function cleanup(db:Database) {
   await db.transaction(async tx=>{
+    await tx.execute(sql`update "authorization" set state='expired' where state='pending' and expires_at<=now()`);
+    await tx.execute(sql`delete from "authorization" where expires_at<now()-interval '30 minutes'`);
     await tx.execute(sql`delete from invite where expires_at<=now() or revoked_at is not null`);
     await tx.execute(sql`delete from session where expires_at<=now() or revoked_at is not null`);
     await tx.execute(sql`update turn set state='reset',context=null,result=null where expires_at<=now() and state!='reset'`);

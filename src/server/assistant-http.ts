@@ -5,6 +5,8 @@ import {z} from "zod";
 import {GuideError,turnBody} from "@/domain/assistant";
 import {active,latest,redeem,reset} from "@/services/assistant/access";
 import {guideTurn} from "@/services/assistant/guide";
+import {decide} from "@/services/assistant/actions";
+import {decisionBody} from "@/domain/guide-actions";
 import {bootstrapLimit,clock} from "@/services/assistant/meter";
 import {unavailable} from "@/services/assistant/provider";
 import {CartError} from "@/services/cart";
@@ -22,8 +24,8 @@ function setCookie(response:NextResponse,token:string,expires:Date) {
   response.cookies.set(cookie,token,{httpOnly:true,secure,path:"/",sameSite:"strict",expires});
   return response;
 }
-type Action="status"|"redeem"|"end"|"reset"|"turn";
-export async function assistantRequest(req:NextRequest,action:Action) {
+type Action="status"|"redeem"|"end"|"reset"|"turn"|"decision";
+export async function assistantRequest(req:NextRequest,action:Action,id?:string) {
   try {
     if (req.nextUrl.search) throw new GuideError("QUERY",400,"Use the Guide panel.");
     if (!simulationEnabled()) {
@@ -55,7 +57,15 @@ export async function assistantRequest(req:NextRequest,action:Action) {
       return setCookie(ok({enabled:true,expiresAt:access.expiresAt,priorTurnId:null}),access.session,access.expiresAt);
     }
     const body=await readJson(req);
-    if (action==="turn") return ok(await guideTurn(db,auth,z.uuid().parse(req.headers.get("idempotency-key")),turnBody.parse(body)));
+    if (action==="turn" || action==="decision") {
+      const key=z.uuid().parse(req.headers.get("idempotency-key"));
+      const result=action==="turn"?await guideTurn(db,auth,key,turnBody.parse(body)):
+        await decide(db,auth,z.uuid().parse(id),key,decisionBody.parse(body));
+      const response=ok(result);
+      if (result.mutation) response.cookies.set(cookieName,guest,{path:"/",httpOnly:true,secure,sameSite:"lax",
+        expires:new Date(result.mutation.cart.expiresAt)});
+      return response;
+    }
     z.strictObject({}).parse(body);
     try {await reset(db,auth,action==="end");}
     catch(error) {
@@ -65,8 +75,8 @@ export async function assistantRequest(req:NextRequest,action:Action) {
     return action==="end"?setCookie(response,"",new Date(0)):response;
   } catch(error) {
     const problem=error instanceof GuideError ? error :
-      error instanceof z.ZodError || error instanceof CartError ?
-        new GuideError("INVALID",error instanceof CartError?error.status:422,"Check your invitation or message and try again."):unavailable();
+      error instanceof CartError?new GuideError(error.code,error.status,error.message):
+      error instanceof z.ZodError ?new GuideError("INVALID",422,"Check your invitation or message and try again."):unavailable();
     const requestId=randomUUID();
     if (problem.status>=500) console.warn("guide",requestId,problem.code);
     return NextResponse.json({requestId,code:problem.code,message:problem.message},{status:problem.status,headers});

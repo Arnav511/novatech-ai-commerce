@@ -4,7 +4,7 @@ import { randomBytes } from "node:crypto";
 const visual = process.env.PW_VISUAL === "1";
 const port = visual ? 3211 : 3210;
 const baseURL = `http://127.0.0.1:${port}`;
-for (const device of ["desktop","mobile"]) {
+for (const device of ["desktop","mobile","desktopA","desktopB","mobileA","mobileB"]) {
   process.env["PW_GUIDE_"+device]??=randomBytes(32).toString("base64url");
 }
 export default defineConfig({

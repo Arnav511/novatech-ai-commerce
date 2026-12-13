@@ -1,4 +1,6 @@
 import { z } from "zod";
+import {selection,type Proposal} from "./guide-actions";
+import type {Mutation} from "./cart";
 
 export const roles=z.enum(["owner","tester","judge"]);
 export type Role=z.infer<typeof roles>;
@@ -11,6 +13,7 @@ export const limits={
 export const turnBody=z.strictObject({
   message:z.string().max(limits.message).trim().min(1),
   priorTurnId:z.uuid().nullable(),
+  cartRevision:z.string().regex(/^(0|[1-9]\d{0,18})$/).optional(),
 });
 export type TurnBody=z.infer<typeof turnBody>;
 export class GuideError extends Error {
@@ -41,22 +44,25 @@ export type Search=z.infer<typeof searchSchema>;
 export type Condition=z.infer<typeof conditionSchema>;
 export const sku=z.string().regex(/^[A-Z0-9-]{1,100}$/);
 export const toolSchemas={
+  propose_add:selection,
   search_products:searchSchema,
   get_variant:z.strictObject({sku}),
   read_cart:z.strictObject({}),
 };
 export const toolCall=z.discriminatedUnion("name",[
+  z.strictObject({name:z.literal("propose_add"),args:selection}),
   z.strictObject({name:z.literal("search_products"),args:searchSchema}),
   z.strictObject({name:z.literal("get_variant"),args:toolSchemas.get_variant}),
   z.strictObject({name:z.literal("read_cart"),args:toolSchemas.read_cart}),
 ]);
 export type ToolCall=z.infer<typeof toolCall>;
 export const decisionSchema=z.strictObject({
-  kind:z.enum(["matches","clarify","noMatch","cart"]),
+  kind:z.enum(["matches","clarify","noMatch","cart","proposal"]),
   skus:z.array(sku).max(5),
 });
 export type Decision=z.infer<typeof decisionSchema>;
-export const contextSchema=z.strictObject({search:searchSchema,refs:z.array(sku).max(5)});
+export const contextSchema=z.strictObject({search:searchSchema,refs:z.array(sku).max(5),
+  terms:z.array(z.strictObject({sku,variantId:z.uuid(),price:z.string(),revision:z.string(),stock:z.int()})).max(5).optional()});
 export type Context=z.infer<typeof contextSchema>;
 export const emptySearch:Search={category:null,keywords:[],min:null,max:null,minInclusive:true,maxInclusive:true,conditions:[]};
 export type Candidate={
@@ -65,6 +71,7 @@ export type Candidate={
   image:string|null;alt:string|null;option:string;facts:string[];unmet:string[];
 };
 export type GuideResult={
-  turnId:string; kind:Decision["kind"]; text:string; products:Candidate[]; simulated:true;
+  turnId:string; kind:Decision["kind"]|"added"|"canceled"; text:string; products:Candidate[]; simulated:true;
+  proposal?:Proposal;mutation?:Mutation;
   expiresAt:string;
 };

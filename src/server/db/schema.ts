@@ -148,6 +148,7 @@ export const items = pgTable("item", {
 
 export const receipts = pgTable("receipt", {
   id: id().defaultRandom(),
+  authorizationId:uuid("authorization_id").unique().references(()=>authorizations.id,{onDelete:"set null"}),
   cartId: cartRef(),
   requestKey: uuid("request_key").notNull(),
   requestMac: digest("request_mac").notNull(),
@@ -204,6 +205,31 @@ export const turns = pgTable("turn", {
   uniqueIndex("one_active_turn").on(t.sessionId).where(sql`${t.state}='pending'`),
   index("turn_expiry").on(t.expiresAt),
   check("turn_valid",sql`octet_length(${t.inputMac})=32 and ${t.state} in ('pending','done','failed','reset')`),
+]);
+
+export const authorizations=pgTable("authorization",{
+  id:id().defaultRandom(),
+  turnId:uuid("turn_id").notNull().unique().references(()=>turns.id,{onDelete:"cascade"}),
+  cartId:cartRef(),
+  variantId:uuid("variant_id").notNull().references(()=>variants.id),
+  sku:text("sku").notNull(),
+  quantity:integer("quantity").notNull(),
+  stock:integer("stock").notNull(),
+  pricePaise:bigint("price_paise",{mode:"bigint"}).notNull(),
+  skuRevision:bigint("sku_revision",{mode:"bigint"}).notNull(),
+  cartRevision:bigint("cart_revision",{mode:"bigint"}).notNull(),
+  mode:text("mode").notNull(),
+  state:text("state").notNull(),
+  proofMac:digest("proof_mac").notNull(),
+  expiresAt:instant("expires_at"),
+  usedAt:optionalTime("used_at"),
+},t=>[
+  index("action_cart_state").on(t.cartId,t.state),
+  index("action_variant").on(t.variantId),index("action_expiry").on(t.expiresAt),
+  check("action_terms",sql`${t.quantity}>0 and ${t.stock}>=${t.quantity} and ${t.pricePaise}>0
+    and ${t.skuRevision}>0 and ${t.cartRevision}>=0 and octet_length(${t.proofMac})=32`),
+  check("action_state",sql`${t.mode} in ('direct','confirmed') and ${t.state} in ('pending','granted','used','canceled','expired')
+    and (${t.state}='used')=(${t.usedAt} is not null) and (${t.mode}='confirmed' or ${t.state} in ('granted','used'))`),
 ]);
 
 export const usage = pgTable("usage", {

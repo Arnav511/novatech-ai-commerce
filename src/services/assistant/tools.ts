@@ -2,7 +2,11 @@ import "server-only";
 import {isDeepStrictEqual} from "node:util";
 import {catalog} from "@/server/db/catalog";
 import type {Database} from "@/server/db/connection";
-import {cartService} from "@/services/cart";
+import {cartService,lockSelection,type Owner} from "@/services/cart";
+import {z} from "zod";
+import type {Tx} from "./meter";
+import type {Selection} from "@/domain/guide-actions";
+import {GuideError} from "@/domain/assistant";
 import {decimal} from "@/domain/cart";
 import {dictionary,optionRules} from "@/domain/catalog";
 import {formatPrice,labels} from "@/domain/discovery";
@@ -85,11 +89,28 @@ export async function discover(db:Database,input:Search,sku?:string) {
   return sorted.filter((v,i)=>sorted.findIndex(p=>p.id===v.id)===i).slice(0,limits.candidates);
 }
 
-export type Evidence={decision:Decision;text:string;products:Candidate[]};
+export async function quote(tx:Tx,owner:Owner,args:Selection) {
+  const {sku,product,line}=await lockSelection(tx,owner,args.sku);
+  if (product.status!=="published" || !product.active || !sku.active || !sku.stock)
+    throw new GuideError("UNAVAILABLE",422,args.sku+" is unavailable. Choose another variant.");
+  const resultingQuantity=(line?.quantity??0)+args.quantity;
+  if (resultingQuantity>sku.stock)
+    throw new GuideError("STOCK",422,"Only "+sku.stock+" available, including units already in your cart.");
+  const options=z.array(z.tuple([z.string(),z.string()])).parse(JSON.parse(sku.optionKey));
+  return {...args,name:product.name,option:options.map(([,v])=>v).join(" / "),unitPrice:decimal(sku.pricePaise),
+    stock:sku.stock,variantId:sku.id,pricePaise:sku.pricePaise,skuRevision:sku.revision,cartRevision:owner.revision,
+    resultingQuantity,lineTotal:decimal(sku.pricePaise*BigInt(resultingQuantity))};
+}
+
+export type Evidence={decision:Decision;text:string;products:Candidate[];terms?:Awaited<ReturnType<typeof quote>>};
 export async function execute(db:Database,guest:string,search:Search,expected:ToolCall,output:unknown):Promise<Evidence> {
   const parsed=toolCall.safeParse(output);
   if (!parsed.success || !isDeepStrictEqual(parsed.data,expected)) throw invalid();
   const call=parsed.data;
+  if (call.name==="propose_add") {
+    const terms=await cartService(db).owned(guest,(tx,owner)=>quote(tx,owner,call.args));
+    return {decision:{kind:"proposal",skus:[terms.sku]},products:[],terms,text:"Review this addition."};
+  }
   if (call.name==="read_cart") {
     const cart=await cartService(db).read(guest);
     const lines=cart.lines.map(l=>l.sku+" × "+l.quantity+(l.included?"":" (excluded)"));

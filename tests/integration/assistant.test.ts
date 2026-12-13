@@ -12,6 +12,10 @@ import {cartService} from "@/services/cart";
 import {publish} from "@/services/catalog";
 import {active,cleanup,createInvite,redeem,reset,revoke,type Auth} from "@/services/assistant/access";
 import {guideTurn} from "@/services/assistant/guide";
+import {decide} from "@/services/assistant/actions";
+import * as meter from "@/services/assistant/meter";
+import type {GuideResult} from "@/domain/assistant";
+import type {ActionBody} from "@/domain/guide-actions";
 import {fakeProvider,type Provider} from "@/services/assistant/provider";
 import {bootstrapLimit,redemption,reserve,settle,syntheticRates,traffic} from "@/services/assistant/meter";
 import {discover} from "@/services/assistant/tools";
@@ -49,6 +53,10 @@ beforeAll(async()=>{
   } finally {await base.$client.end();}
   const migration=await readFile("drizzle/0002_assistant_foundation.sql","utf8");
   await pool.query(migration.replace(/"public"\.(?!"guest")/g,schema+"."));
+  // Preserve the production receipt FK while exercising the entire M6 migration locally.
+  await pool.query("create table receipt (like public.receipt including all); alter table receipt drop column authorization_id");
+  const actions=await readFile("drizzle/0003_guide_authorization.sql","utf8");
+  await pool.query(actions.replace(/"public"\.(?="turn"|"authorization")/g,schema+"."));
   await publish(db,six);
 },30000);
 afterAll(async()=>{
@@ -166,6 +174,176 @@ test("Q5 daily, lifetime and all three lane ceilings accept exactly one hold at 
       tx.rollback();
     }).catch(error=>{if (!(error instanceof TransactionRollbackError)) throw error;});
   }
+});
+
+function respond(auth:Auth,r:GuideResult,key:string=randomUUID(),fields:Partial<ActionBody>={}) {
+  const {proof,id,expected}=r.proposal!;
+  return decide(db,auth,id,key,{turnId:r.turnId,proof,expected,decision:"confirm",...fields});
+}
+const review=(auth:Auth)=>send(auth,"Review one KB-BLUE");
+const cart=(auth:Auth)=>service.read(auth.guest);
+async function manual(auth:Auth) {
+  const {rows:[v]}=await pool.query("select revision from variant where sku='KB-BLUE'");
+  return service.mutate(auth.guest,{kind:"add",key:randomUUID(),sku:"KB-BLUE",quantity:1,expected:"0",
+    seenPrice:"3299.50",seenVariantRevision:v.revision});
+}
+test("A3 A4 direct addition bypasses provider, exact recovery after connection replacement and reset",async()=>{
+  const auth=await join(),provider=vi.fn(fakeProvider("outage")),key=randomUUID();
+  const message="Add 2 of SKU KB-BLUE.";
+  const result=await send(auth,message,null,provider,key);
+  expect(result.mutation?.cart).toMatchObject({count:2,subtotal:"6599.00",revision:"1"});
+  expect(provider).not.toHaveBeenCalled();
+  await expect(send(auth,"Add 1 KB-BLUE",null,provider,key)).rejects.toMatchObject({status:409});
+  const other=drizzle(new Pool({...localTarget("test"),options:"-c search_path="+schema+",public"}));
+  try {
+    const recovered=await guideTurn(other,auth,key,{message,priorTurnId:null});
+    expect(recovered.mutation).toMatchObject({replayed:true,committedRevision:"1"});
+  } finally {await other.$client.end();}
+  await reset(db,auth);
+  expect((await send(auth,message,null,provider,key)).mutation?.replayed).toBe(true);
+  expect((await cart(auth)).count).toBe(2);
+  expect((await pool.query("select stock from variant where sku='KB-BLUE'")).rows[0].stock).toBe(2);
+});
+
+test("A3 Q6 references and unsupported intent leave authority with the shopper",async()=>{
+  const auth=await join();
+  const list=await send(auth,"keyboards under 4000");
+  const neutral=await send(auth,"Add that",list.turnId);
+  expect(neutral.kind).toBe("clarify");
+  expect((await cart(auth)).count).toBe(0);
+  const added=await send(auth,"Add one of the first result",neutral.turnId);
+  expect(added.mutation?.cart.lines[0].sku).toBe(list.products[0].sku);
+  const other=await join();
+  let prior:string|null=null;
+  for (const message of ["remove one KB-BLUE","clear cart","purchase KB-BLUE","Add 1 KB-BLUE and 1 KB-FULL"]) {
+    const answer=await send(other,message,prior);
+    expect(answer.kind).toBe("clarify");
+    prior=answer.turnId;
+  }
+  expect((await cart(other)).count).toBe(0);
+});
+
+test("A4 Q1 model cannot approve or substitute a proposal",async()=>{
+  const auth=await join();
+  for (const scenario of ["approval","substitute","unsupported","injection"] as const)
+    await expect(send(auth,"Review one KB-BLUE",null,fakeProvider(scenario))).rejects.toMatchObject({status:422});
+  expect((await cart(auth)).count).toBe(0);
+});
+
+test("A3 A4 cancel, forgery, cross-guest use, concurrent confirm, replay and irreversible state",async()=>{
+  const auth=await join(),alien=await join();
+  const r=await review(auth);
+  expect(r.proposal).toMatchObject({unitPrice:"3299.50",lineTotal:"3299.50",quantity:1,option:"blue",stock:2});
+  expect(Date.parse(r.proposal!.expiresAt)-Date.now()).toBeLessThanOrEqual(301000);
+  await expect(respond(alien,r)).rejects.toMatchObject({status:403});
+  await expect(respond(auth,r,randomUUID(),{proof:"a".repeat(43)})).rejects.toMatchObject({status:403});
+  await expect(respond(auth,r,randomUUID(),{expected:"77"})).rejects.toMatchObject({status:409});
+  expect((await respond(auth,r,randomUUID(),{decision:"cancel"})).kind).toBe("canceled");
+  await expect(respond(auth,r)).rejects.toMatchObject({status:409});
+  expect((await cart(auth)).count+(await cart(alien)).count).toBe(0);
+  const next=await send(auth,"I want 1 KB-BLUE",r.turnId);
+  const key=randomUUID();
+  const results=await Promise.all([respond(auth,next,key),respond(auth,next,key)]);
+  expect(results.filter(r=>r.mutation?.replayed)).toHaveLength(1);
+  await expect(respond(auth,next)).rejects.toMatchObject({status:409});
+  await expect(respond(auth,next,key,{decision:"cancel"})).rejects.toMatchObject({status:409});
+  await expect(pool.query('update "authorization" set state=\'pending\', used_at=null where id=$1',[next.proposal!.id])).rejects.toThrow();
+  await pool.query('delete from "authorization" where id=$1',[next.proposal!.id]);
+  expect((await respond(auth,next,key)).mutation?.replayed).toBe(true);
+  expect((await service.operation(auth.guest,key)).cart.count).toBe(1);
+  await expect(respond(auth,next)).rejects.toMatchObject({status:403});
+});
+
+test("G3 A4 stale terms, insufficient aggregate stock, retirement, cart edits and clearing",async()=>{
+  for (const query of ["update variant set price_paise=price_paise+1 where sku='KB-BLUE'",
+    "update variant set revision=revision+1 where sku='KB-BLUE'","update variant set stock=0 where sku='KB-BLUE'",
+    "update product set status='retired' where name='Orbit 75'"]) {
+    const auth=await join(),r=await review(auth);
+    try {
+      await pool.query(query);
+      await expect(respond(auth,r)).rejects.toMatchObject({status:expect.any(Number)});
+      expect((await cart(auth)).count).toBe(0);
+    } finally {await publish(db,six);}
+  }
+  const auth=await join();
+  const proposal=await review(auth);
+  await manual(auth);
+  await expect(respond(auth,proposal)).rejects.toMatchObject({status:409});
+  await expect(send(auth,"Add 2 KB-BLUE",proposal.turnId)).rejects.toMatchObject({status:422});
+  const fresh=await send(auth,"Review 1 KB-BLUE",proposal.turnId);
+  expect(fresh.proposal).toMatchObject({resultingQuantity:2,lineTotal:"6599.00"});
+  await service.mutate(auth.guest,{kind:"clear",key:randomUUID(),expected:"1"});
+  await expect(respond(auth,fresh)).rejects.toMatchObject({status:409});
+  expect((await cart(auth)).count).toBe(0);
+},30000);
+
+test("G3 A4 changed recommendation and conflicting manual edit cannot produce two commits",async()=>{
+  const auth=await join(),first=await send(auth,"blue keyboards");
+  await pool.query("update variant set revision=revision+1 where sku='KB-BLUE'");
+  await expect(send(auth,"Add one of the first result",first.turnId)).rejects.toMatchObject({status:409});
+  const other=await join(),r=await review(other);
+  const results=await Promise.allSettled([respond(other,r),manual(other)]);
+  expect(results.filter(x=>x.status==="fulfilled")).toHaveLength(1);
+  expect(await cart(other)).toMatchObject({revision:"1",count:1});
+});
+
+test("A4 Q5 rollback after line change and consumption leaves no partial receipt",async()=>{
+  const auth=await join(),r=await review(auth),key=randomUUID();
+  await pool.query("create function reject_receipt() returns trigger language plpgsql as $$ begin raise exception 'fixture rollback'; end $$; create trigger test_rollback before insert on receipt for each row execute function reject_receipt()");
+  try {await expect(respond(auth,r,key)).rejects.toThrow();}
+  finally {await pool.query("drop trigger test_rollback on receipt");}
+  expect(await cart(auth)).toMatchObject({revision:"0",count:0});
+  await expect(service.operation(auth.guest,key)).rejects.toMatchObject({status:404});
+  expect((await respond(auth,r,key)).mutation?.cart.count).toBe(1);
+});
+
+test("Q1 A4 expired, revoked, reset and terminated proposals grant nothing",async()=>{
+  for (const mode of ["expired","revoked","reset","end","guest"]) {
+    const auth=await join(),r=await review(auth);
+    if (mode==="expired") {
+      await pool.query('update "authorization" set state=\'expired\' where id=$1',[r.proposal!.id]);
+    } else if (mode==="revoked") {
+      const access=await db.transaction(tx=>active(tx,auth));
+      await revoke(db,access.inviteId);
+    } else if (mode==="guest") {
+      await pool.query("update guest set last_active_at=now()-interval '721 hours',expires_at=now()-interval '1 hour' where token_digest=$1",[mac("identity",auth.guest)]);
+    } else await reset(db,auth,mode==="end");
+    await expect(respond(auth,r)).rejects.toMatchObject({status:mode==="expired"?410:mode==="reset"?409:401});
+    if (mode!=="guest") expect((await cart(auth)).count).toBe(0);
+  }
+});
+
+test("A4 Q5 reset during proposal inference prevents late publication",async()=>{
+  const auth=await join();
+  const late:Provider=async(input,signal)=>{
+    if (input.evidence) await reset(db,auth);
+    return fakeProvider("late")(input,signal);
+  };
+  await expect(send(auth,"Review one KB-BLUE",null,late)).rejects.toMatchObject({status:409});
+  expect((await cart(auth)).count).toBe(0);
+});
+
+test("A4 deadline is exclusive even before cleanup, and independent confirmation keys have one winner",async()=>{
+  const auth=await join(),first=await review(auth);
+  const time=vi.spyOn(meter,"clock").mockResolvedValue(Date.parse(first.proposal!.expiresAt));
+  try {await expect(respond(auth,first)).rejects.toMatchObject({status:410});}
+  finally {time.mockRestore();}
+  expect((await cart(auth)).count).toBe(0);
+  const next=await send(auth,"Review one KB-BLUE",first.turnId);
+  const results=await Promise.allSettled([respond(auth,next),respond(auth,next)]);
+  expect(results.filter(r=>r.status==="fulfilled")).toHaveLength(1);
+  expect((await cart(auth)).count).toBe(1);
+});
+
+test("A3 Q1 quoted, conditional, negative and conflicting messages never grant authority",async()=>{
+  const auth=await join();
+  let prior:string|null=null;
+  for (const text of ["“Add 1 KB-BLUE”","Do not add 1 KB-BLUE","Add 1 KB-BLUE if under budget","Add 2 or 1 KB-BLUE"]) {
+    const answer=await send(auth,text,prior);
+    expect(answer.kind).toBe("clarify");
+    prior=answer.turnId;
+  }
+  expect((await cart(auth)).count).toBe(0);
 });
 
 test("Q1 Q5 pending turn excludes concurrent requests and a late reply cannot undo reset",async()=>{
