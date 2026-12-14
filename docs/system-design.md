@@ -18,6 +18,40 @@ The labels in `tests/release/cases.ts` are versioned as `q6-v1` and refer to `no
 
 M8.1 supersedes the earlier provider lock and evaluation preparation notes. The storefront remains disabled for paid traffic.
 
+## M8.2D correction · Conversational additions, 14 December 2026
+
+**D4, D7, A1–A4, G3, Q1–Q3, Q5–Q6.** The owner’s live check of 9351272 failed after discovery. This correction supersedes the earlier browser retest plan and disclosure. Manual acceptance is pending. Keep paid access disabled.
+
+### Why the earlier Guide lost the addition
+
+The client sent the latest message, prior turn ID, cart revision and request key to the authenticated Route Handler. The two messages after discovery matched neither a complete independent command nor an existing proposal. The local search parser returned a null call for each. The previous wire instructions forced null to mean clarify. The server then selected canned text using just the latest message. It kept filters and recommended variants but had no unfinished action to supply meaning to the quantity reply.
+
+The local development ledger showed a two-attempt search followed by two one-attempt, no-tool clarifications. This matches the owner’s sequence. No raw prompts were inspected. Both clarification turns reached the provider, but the model received null instead of the shopper’s words or the missing fields. The direct command bypass did not apply. No model intelligence conclusion follows from this failure.
+
+### Current interaction and data boundaries
+
+1. The unchanged M6 recognizer remains the only direct path. Commands it independently authorizes bypass generation. Exact review requests retain their existing tool flow. Evaluation remains read-only.
+2. A bounded addition or follow-up can now request [strict structured output](https://developers.openai.com/api/docs/guides/structured-outputs) in the existing metered Responses adapter. It gets up to 32 allowlisted words from this message, result positions and colours, and the pending position and quantity when present. This can convey the wording of a short shopping request. Names become positions. No transcript, IDs, cart contents, price, credentials or proofs are needed for this extraction. Count and generation have the same privacy boundary. The panel discloses shopping words before consent. Reconfirm [processing and retention settings](https://developers.openai.com/api/docs/guides/your-data) before a new live test.
+3. The extractor has no tools. It returns only a classification, quantity, position, colour and relative reference with missing values null. The server rejects extra fields and cross-checks each slot against the current words. A demonstrative or an ordinal followed by “one” cannot set quantity. Ambiguous references and tied prices require clarification. A colour change can use a sibling of the recommended product only if it matched the same hard constraints. Ordinary search still returns one matching variant per product. Read-only selection does not begin an addition.
+4. The existing session-owned turn context stores an add draft with originating turn ID, nullable exact target and quantity, cart revision and fixed expiry. Nulls identify unresolved fields. Bounded recommendation snapshots retain the eligible products, options, price, stock, variant IDs and revisions. The draft lasts at most five minutes from its first turn, capped by session and turn expiry. Follow-ups do not extend it. The normal search context remains subject to its 30-minute expiry. Only the latest eligible turn for the same verified guest and session can continue. No raw transcript or new table is stored.
+5. A completed draft can only use the non-writing propose_add quote and enter pending review. Recheck current catalog terms, ownership, cart revision, stock and price before issuance and consumption. The button still requires an exact one-use proof and M4 atomic cart/receipt commit. Another turn supersedes an open proof. A correction needs a fresh review within the original deadline. Cancellation, changed search, reset, session end or expiry prevents continuation of the old action. Same-key retries use recorded outcomes. Inspect the cart after uncertainty rather than starting a new operation.
+6. Unknown wording, unsafe instructions, conflicting quantities and unsupported actions cannot authorize a write. The supported English vocabulary is finite. Use ordinary shopping if clarification cannot resolve a request. A proposal does not reserve stock.
+
+### Evaluation impact and restricted retest
+
+The original frozen q6-v1 records remain evidence for the earlier read-only candidate. Search prompts, decision schema, tool contracts, model snapshot, hard-constraint checks and frozen expectations remain unchanged. The new shopping_fragment provider contract, session state, contextual inspection and routing materially change browser behavior, including DE3 “Add that”. The original three runs do **not** validate this candidate. Before release, obtain separate approval for a versioned candidate and journal with browser-equivalent routing, rerun the frozen Q6 cases three times under that distinct identity and evaluate conversational actions separately. Never overwrite completed journal entries or reuse the original CLI as proof of the new path.
+
+After separate owner approval, use the [operator procedure](#owner-procedure-after-explicit-approval-only) below with a new private browser session and empty cart. Verify the updated consent text, model, funding and rate settings before starting. Wait at least 16 seconds between messages.
+
+| Shopper interaction | Required result |
+| --- | --- |
+| I need a keyboard for coding under 4000 | Orbit 75, blue, ₹3,299.50 |
+| Add this to my cart | Ask how many blue Orbit 75 keyboards, with no write |
+| Just one | Show one blue Orbit 75 for ₹3,299.50. The cart stays empty |
+| Confirm addition once, then open the manual cart | One blue Orbit 75, subtotal ₹3,299.50 |
+
+Stop and inspect the report immediately afterward. The observed campaign before this fix had ₹0.77094 development and ₹8.48511 evaluation usage, ₹9.25605 total estimated, with no outstanding holds. This leaves at most ₹9.22906 under the cumulative ₹10 development guard. At the configured global ₹120/USD rate, two discovery generations plus one per fragment cost at most 4 × ₹0.63 = **₹2.52** for this exact path. One free count retry per model turn can consume an attempt. Existing reservations, ceilings and deadlines apply. Stop on divergence. Do not run the earlier extended plan against the remaining balance. No live retest or spending is authorized by this document.
+
 ## M8.2B–D · Restricted Shopping Guide, 14 December 2026
 
 **D4, D7–D8, P3, A1–A4, G3, Q1–Q3, Q5–Q6.** Smoke and frozen read-only evaluation accepted. Local browser integration prepared with mocked transport. Live browser testing awaits separate owner approval. The following supersedes earlier readiness notes. Keep the deployment disabled.
@@ -35,7 +69,7 @@ M8.1 supersedes the earlier provider lock and evaluation preparation notes. The 
 
 Every run passed with zero unsupported facts, hard-constraint violations and unauthorized changes. Including smoke, 70 turns and 128 settled attempts consumed 60,505 input tokens, 5,629 output and zero cached. The ledger recorded 8,485,110 micro-INR (₹8.48511). Actual invoice reconciliation is pending. These are the pre-browser totals. The report's aggregate paid ledger also includes future browser traffic, while run traces remain specific to evaluation.
 
-The normalized parser, model, instructions, tool schemas, wire adapter, result checks, catalog and frozen prompts are unchanged. The new mode permits M6 actions only under a server-bound tester grant. The stricter stop on uncertain billing changes admission safety. Q6 covers read-only discovery only. Re-evaluate any materially changed candidate before release under separate authority. Never repeat completed journal entries.
+At 9351272 the normalized parser, model, instructions, tool schemas, wire adapter, result checks, catalog and frozen prompts were unchanged. The new mode permits M6 actions only under a server-bound tester grant. The stricter stop on uncertain billing changes admission safety. Q6 covers read-only discovery only. Re-evaluate any materially changed candidate before release under separate authority. Never repeat completed journal entries.
 
 ### How the restricted server works
 
@@ -69,7 +103,7 @@ npm.cmd run evaluate -- report
 
 This invalidates the database activation. Already dispatched work can still incur charges. Verify the panel reopens disabled and the manual cart works. Stop the launcher with Ctrl+C and close the private window. Revoke the key if compromised. Check the report and provider billing again. Investigate any held or uncertain usage before reactivation. Never clear counters, journal rows or receipts to recover.
 
-### Proposed small live check
+### Original 9351272 live check (superseded)
 
 - **A** Send “I need a keyboard for coding under ₹4,000.” then “Wireless only.” Open the first card to inspect Orbit 75 blue at ₹3,299.50. Close inspection and reopen Guide. Send “Add one of the first result” then “Show my cart”. Expect one KB-BLUE and matching drawer subtotal. The card click replaces a billed inspection turn.
 - **B** Reset the conversation. Send “office mice”, “Add that” (expect clarification and no change), then “wireless with quiet clicks under 1800”. Inspect Hush 70 white, ₹1,799.00. Send “Review one of the first result”. Cancel and check the unchanged manual cart. Repeat the review message and confirm once. Expect two units across two lines totaling ₹5,098.50. This uses recorded quiet switches instead of an unsupported comfort claim.

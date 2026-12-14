@@ -165,7 +165,7 @@ test("M6 A3 A4 G3 Q5 Q6 deterministic direct and reviewed journeys",async({page}
   await ask("mice");
   await expect(panel.getByRole("article")).toHaveCount(2);
   await ask("I like that one");
-  await expect(panel.getByText(/Which exact SKU/).first()).toBeVisible();
+  await expect(panel.getByText(/Which item/).first()).toBeVisible();
   await capture("ambiguous");
   await ask("Review one MS-DESK");
   const confirm=panel.getByRole("button",{name:"Confirm addition"});

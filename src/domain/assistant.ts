@@ -61,9 +61,14 @@ export const decisionSchema=z.strictObject({
   skus:z.array(sku).max(5),
 });
 export type Decision=z.infer<typeof decisionSchema>;
+const recommendation=z.strictObject({sku,variantId:z.uuid(),price:z.string(),revision:z.string(),stock:z.int(),
+  name:z.string().optional(),option:z.string().optional(),product:z.string().optional()});
+export type Recommendation=z.infer<typeof recommendation>;
 export const contextSchema=z.strictObject({search:searchSchema,refs:z.array(sku).max(5),
-  terms:z.array(z.strictObject({sku,variantId:z.uuid(),price:z.string(),revision:z.string(),stock:z.int(),
-    name:z.string().optional(),option:z.string().optional()})).max(5).optional()});
+  terms:z.array(recommendation).max(5).optional(),
+  alternatives:z.array(recommendation).max(20).optional(),
+  draft:z.strictObject({kind:z.literal("add"),origin:z.uuid(),until:z.int(),cartRevision:z.string(),
+    target:sku.nullable(),quantity:selection.shape.quantity.nullable()}).optional()});
 export type Context=z.infer<typeof contextSchema>;
 export const emptySearch:Search={category:null,keywords:[],min:null,max:null,minInclusive:true,maxInclusive:true,conditions:[]};
 export type Candidate={

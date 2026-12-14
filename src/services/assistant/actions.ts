@@ -4,7 +4,8 @@ import {isDeepStrictEqual} from "node:util";
 import {and,eq,gt} from "drizzle-orm";
 import {z} from "zod";
 import {GuideError,stale,timeout,type Context,type GuideResult,type TurnBody} from "@/domain/assistant";
-import {decisionBody,recognize,type ActionBody} from "@/domain/guide-actions";
+import {allChoices} from "@/domain/shopping-intent";
+import {decisionBody,recognize,selection,type ActionBody} from "@/domain/guide-actions";
 import {decimal,type Mutation} from "@/domain/cart";
 import {formatPrice} from "@/domain/discovery";
 import {authorizations,receipts,turns} from "@/server/db/schema";
@@ -36,13 +37,13 @@ function result(turn:Turn,kind:GuideResult["kind"],text:string):GuideResult {
   return {kind,turnId:turn.id,expiresAt:turn.expiresAt.toISOString(),simulated:true,products:[],text};
 }
 function added(turn:Turn,mutation:Mutation,terms?:Terms):GuideResult {
-  const message=terms?"Added "+terms.quantity+" × "+terms.name+" ("+terms.option+", "+terms.sku+") at "+amount(terms.unitPrice)+" each.":
+  const message=terms?"Added "+terms.quantity+" × "+terms.name+" ("+terms.option+") at "+amount(terms.unitPrice)+" each.":
     "Your earlier addition was committed once.";
   const items=mutation.cart.count+(mutation.cart.count===1?" item":" items");
   return {...result(turn,"added",message+" "+items+" in cart · "+amount(mutation.cart.subtotal)+" subtotal."),mutation};
 }
 function proposal(turn:Turn,a:Action,t:Terms):GuideResult {
-  return {...result(turn,"proposal","Review this addition."),proposal:{
+  return {...result(turn,"proposal","Please check the item and quantity before confirming."),proposal:{
     id:a.id,expected:String(a.cartRevision),proof:a.proofMac.toString("base64url"),expiresAt:a.expiresAt.toISOString(),
     sku:t.sku,quantity:t.quantity,stock:t.stock,name:t.name,option:t.option,unitPrice:t.unitPrice,
     resultingQuantity:t.resultingQuantity,lineTotal:t.lineTotal,
@@ -103,20 +104,27 @@ export async function issue(db:Database,auth:Auth,row:Turn,body:TurnBody,context
     const access=await active(tx,auth);
     const [turn]=await tx.select().from(turns).where(and(eq(turns.id,row.id),eq(turns.sessionId,access.id))).for("update");
     if (!turn || turn.state!=="pending" || !turn.inputMac.equals(mac("turn",JSON.stringify(body)))) throw stale();
-    const intent=recognize(body.message,context.refs,context.terms);
+    // A completed conversation draft is eligible only for the review path.
+    // No interpretation, including a model's “add”, can create direct authority.
+    const draft=context.draft;
+    const intent=draft && review
+      ? {direct:false,byReference:true,args:selection.parse({sku:draft.target,quantity:draft.quantity})}
+      : recognize(body.message,context.refs,context.terms);
+    if (draft && (!review || draft.cartRevision!==String(owner.revision) || draft.until<=access.now)) throw changed();
     if (!intent || intent.direct===!!review) throw forbidden();
     if (owner.revision!==revision || (body.cartRevision!==undefined && body.cartRevision!==String(revision))) throw changed();
     const t=await quote(tx,owner,intent.args);
-    const seen=context.terms?.find(term=>term.sku===t.sku);
+    const seen=allChoices(context).find(term=>term.sku===t.sku);
     if (intent.byReference && !seen) throw stale();
     if (seen && (seen.variantId!==t.variantId || seen.stock!==t.stock || seen.price!==t.unitPrice ||
         seen.revision!==String(t.skuRevision))) throw changed();
     if (review && !isDeepStrictEqual(review,t)) throw changed();
     const now=await clock(tx);
+    if (draft && draft.until<=now) throw elapsed();
     if (now-Number(turn.createdAt)>=14000 || now>=+access.expiresAt || now>=+turn.expiresAt) throw timeout();
     const fields={id:randomUUID(),turnId:turn.id,cartId:owner.cartId,variantId:t.variantId,sku:t.sku,
       quantity:t.quantity,pricePaise:t.pricePaise,stock:t.stock,cartRevision:revision,skuRevision:t.skuRevision,
-      mode:intent.direct?"direct":"confirmed",expiresAt:new Date(Math.min(now+300000,+access.expiresAt,+turn.expiresAt))};
+      mode:intent.direct?"direct":"confirmed",expiresAt:new Date(Math.min(now+300000,+access.expiresAt,+turn.expiresAt,draft?.until??Infinity))};
     const [a]=await tx.insert(authorizations).values({...fields,proofMac:signature(fields,turn,owner),
       state:intent.direct?"granted":"pending"}).returning();
     await tx.update(turns).set({context,state:"done",result:{kind:"proposal"}}).where(eq(turns.id,turn.id));

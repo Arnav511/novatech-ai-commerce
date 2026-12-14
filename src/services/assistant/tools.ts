@@ -61,12 +61,12 @@ function label(c:Condition) {
   return [name,symbol,c.values.join(" or ")].filter(Boolean).join(" ");
 }
 
-export async function discover(db:Database,input:Search,sku?:string) {
+async function eligible(db:Database,input:Search,sku?:string) {
   const search=searchSchema.parse(input);
   search.conditions.forEach(validate);
   const minPaise=search.min?money(search.min)+(search.minInclusive?0n:1n):0n;
   const maxPaise=search.max?money(search.max)-(search.maxInclusive?0n:1n):undefined;
-  if (maxPaise!==undefined && minPaise>maxPaise) return [];
+  if (maxPaise!==undefined && minPaise>maxPaise) return {products:[],alternatives:[]};
   const repo=catalog(db);
   const cards=await repo.list({category:search.category?categories[search.category]:undefined,
     inStock:true,q:search.keywords.join(" "),minPaise,maxPaise});
@@ -76,7 +76,7 @@ export async function discover(db:Database,input:Search,sku?:string) {
     const detail=await repo.detail(p.id);
     if (!detail) continue;
     for (const v of detail.options) {
-      if (!p.matchingSkus.includes(v.sku) || (sku && v.sku!==sku) || !v.stock ||
+      if (!p.matchingSkus.includes(v.sku) || !v.stock ||
           v.pricePaise<minPaise || (maxPaise!==undefined && v.pricePaise>maxPaise)) continue;
       const facts=detail.specifications.filter(f=>!f.value.variantId || f.value.variantId===v.id);
       const missed=search.conditions.filter(c=>!matches(facts.find(f=>f.code===c.code)?.value,c));
@@ -89,7 +89,14 @@ export async function discover(db:Database,input:Search,sku?:string) {
     }
   }
   const sorted=options.sort((a,b)=>a.unmet.length-b.unmet.length || Number(money(a.price)-money(b.price)));
-  return sorted.filter((v,i)=>sorted.findIndex(p=>p.id===v.id)===i).slice(0,limits.candidates);
+  const products=sku?sorted.filter(v=>v.sku===sku):
+    sorted.filter((v,i)=>sorted.findIndex(p=>p.id===v.id)===i).slice(0,limits.candidates);
+  const alternatives=sorted.filter(v=>products.some(p=>p.id===v.id && p.sku!==v.sku));
+  return {products,alternatives};
+}
+
+export async function discover(db:Database,input:Search,sku?:string) {
+  return (await eligible(db,input,sku)).products;
 }
 
 export async function quote(tx:Tx,owner:Owner,args:Selection) {
@@ -105,7 +112,7 @@ export async function quote(tx:Tx,owner:Owner,args:Selection) {
     resultingQuantity,lineTotal:decimal(sku.pricePaise*BigInt(resultingQuantity))};
 }
 
-export type Evidence={decision:Decision;text:string;products:Candidate[];terms?:Awaited<ReturnType<typeof quote>>};
+export type Evidence={decision:Decision;text:string;products:Candidate[];alternatives?:Candidate[];terms?:Awaited<ReturnType<typeof quote>>};
 export async function execute(db:Database,guest:string,search:Search,expected:ToolCall,output:unknown):Promise<Evidence> {
   const parsed=toolCall.safeParse(output);
   if (!parsed.success || !isDeepStrictEqual(parsed.data,expected)) throw invalid();
@@ -120,9 +127,9 @@ export async function execute(db:Database,guest:string,search:Search,expected:To
     return {decision:{kind:"cart",skus:[]},products:[],text:lines.length ?
       lines.join(", ")+". Merchandise subtotal "+formatPrice(money(cart.subtotal))+".":"Your cart is empty."};
   }
-  const products=await discover(db,search,call.name==="get_variant"?call.args.sku:undefined);
+  const {products,alternatives}=await eligible(db,search,call.name==="get_variant"?call.args.sku:undefined);
   const filter=describe(search);
   const text=products.length ? "In stock · "+(filter||"all products")+"." :
     "No available "+(call.name==="get_variant"?call.args.sku:"variant")+" meets all requirements ("+filter+"). Which requirement would you like to change?";
-  return {decision:{kind:products.length?"matches":"noMatch",skus:products.map(p=>p.sku)},products,text};
+  return {decision:{kind:products.length?"matches":"noMatch",skus:products.map(p=>p.sku)},products,alternatives,text};
 }

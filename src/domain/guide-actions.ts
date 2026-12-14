@@ -39,9 +39,9 @@ export function recognize(message:string,refs:string[],results:readonly {sku:str
 
 export function clarification(text:string,refs:string[]) {
   if (/\b(remove|clear|delete|replace|set|buy|pay|purchase|checkout|order)\b/i.test(text))
-    return "I can only add one SKU at a time. Use the cart to edit or remove items. Purchasing is unavailable.";
+    return "I can help add one item type at a time. Use the cart to edit or remove items. Purchasing is unavailable.";
   if (/\b(add|want|interested|like|review|propose|sku|result)\b/i.test(text))
-    return refs.length?"Which exact SKU and how many? You can say “Review one of the first result” to check the terms.":
-      "Which exact SKU and how many? Say “Review 2 of KB-BLUE” to check the terms or “Add 2 of KB-BLUE” to add directly.";
+    return refs.length?"Which item did you mean? You can choose by name, colour or position.":
+      "Which product would you like? Tell me what you’re looking for and I’ll show you the options.";
   return "What are you shopping for? Try “keyboards under ₹4,000” or “show my cart”. I can only read the catalog and your cart without an add instruction or confirmation.";
 }

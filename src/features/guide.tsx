@@ -110,7 +110,7 @@ export function Guide({close}:{close:()=>void}) {
   async function act(action:"submit"|"reset"|"end"|"confirm"|"cancel"|"retry") {
     if (pending) return;
     const message=input.current?.value.trim()??"";
-    if (action==="submit" && (!message || retry || recovery || reviewing)) return;
+    if (action==="submit" && (!message || retry || recovery)) return;
     setError("");
     setPending(action==="submit" && live?"Checking the catalog…":action==="confirm"?"Confirming addition…":"Updating Guide…");
     let attempt:Attempt|undefined;
@@ -158,6 +158,8 @@ export function Guide({close}:{close:()=>void}) {
       }
       if (input.current) input.current.value="";
     } catch(e) {
+      // Sending a correction can already have invalidated the previous proof.
+      if (proposal && attempt?.path==="turns") setExpired(proposal.id);
       if (attempt && (!(e instanceof Failure) || e.status>=500)) {
         setRetry(attempt);
         const warning=readPending()!==attempt.key?" Keep the panel open to check this request.":"";
@@ -217,24 +219,24 @@ export function Guide({close}:{close:()=>void}) {
       <div>{proposal.sku} · {proposal.stock} in stock</div>
       <div>Add {proposal.quantity} × {money(proposal.unitPrice)}</div>
       <strong>Line total ({proposal.resultingQuantity}) <span>{money(proposal.lineTotal)}</span></strong>
-      <small>Expires at {new Date(proposal.expiresAt).toLocaleTimeString("en-IN")}</small>
+      <small>Sending another message replaces this review. Expires at {new Date(proposal.expiresAt).toLocaleTimeString("en-IN")}</small>
       <div className="guide-choices">
         <button disabled={blocked || !!retry} onClick={()=>act("cancel")}>Cancel</button>
         <button disabled={blocked || !!retry} onClick={()=>act("confirm")}>Confirm addition</button>
       </div>
-    </section> : <p role="status">Proposal expired. Request a fresh review.</p>)}
+    </section> : <p role="status">This review is no longer active. Request a fresh review.</p>)}
     {(retry || recovery) && <button className="guide-retry" disabled={blocked} onClick={()=>act("retry")}>Check original request</button>}
     <div role="status" className="guide-status">{pending || error || history.at(-1)?.answer?.text && <span className="sr-only">{history.at(-1)?.answer?.text}</span>}</div>
     {access?.enabled && <>
       {external && !live && <label className="guide-consent">
         <input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)}/>
-        <span>{access.mode==="mock"?"Offline preview · ":""}I agree to external processing by OpenAI for this session. Filters, product codes, quantities and limited tool results may be sent for counting and generation. Abuse monitoring logs may be retained for up to 30 days or longer for safety or legal reasons. Reset clears my shopping context.</span>
+        <span>{access.mode==="mock"?"Offline preview · ":""}I agree to external processing by OpenAI for this session. Shopping words, filters, product codes, quantities and limited tool results may be sent for counting and generation. Abuse monitoring logs may be retained for up to 30 days or longer for safety or legal reasons. Reset clears my shopping context.</span>
       </label>}
       <p className="guide-note">{access.mode==="live"?"Live sessions last up to one hour.":"Simulated locally. No external AI processing."} Avoid personal information. Filters expire after 30 minutes.</p>
-      {!reviewing && !retry && !recovery && <form onSubmit={e=>{e.preventDefault();void act("submit");}}>
+      {!retry && !recovery && <form onSubmit={e=>{e.preventDefault();void act("submit");}}>
         <input key={String(live)} ref={input} aria-label={live?"Message Guide":"Invitation code"}
           type={live?"text":"password"} autoComplete="off" required maxLength={live?1000:43}
-          placeholder={live?"Describe what you need…":"One-time invitation code"} readOnly={!!pending}/>
+          placeholder={reviewing?"Change this selection…":live?"Describe what you need…":"One-time invitation code"} readOnly={!!pending}/>
         <button disabled={blocked || (external && !live && !consent)} aria-label={live?"Send message":"Redeem invitation"}><ArrowUp/></button>
       </form>}
     </>}

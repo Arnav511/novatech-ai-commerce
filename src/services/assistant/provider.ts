@@ -1,10 +1,11 @@
 import "server-only";
 import {z} from "zod";
+import {fragmentSchema,simulatedFragment,type Frame} from "@/domain/shopping-intent";
 import {mini} from "./campaign";
 import {decisionSchema,GuideError,limits,timeout,toolSchemas,toolCall,type ToolCall,type Decision} from "@/domain/assistant";
 import type {Counters} from "./meter";
 
-export type Input={intent:ToolCall|null;evidence?:Decision;callId?:string};
+export type Input={intent:ToolCall|null;frame?:Frame;evidence?:Decision;callId?:string};
 export type Reply={output:unknown;usage?:Counters;retryable?:boolean;callId?:string};
 export type Provider=(input:Input,signal:AbortSignal)=>Promise<Reply>;
 export const clarify:Decision={kind:"clarify",skus:[]};
@@ -15,7 +16,14 @@ function schema(type:z.ZodType) {
   delete json.$schema;
   return json;
 }
-export function payload({intent,evidence,callId}:Input,model=mini) {
+export function payload({intent,evidence,callId,frame}:Input,model=mini) {
+  if (frame) return {
+    model,store:false as const,service_tier:"default" as const,reasoning:{effort:"none" as const},
+    max_output_tokens:limits.output,parallel_tool_calls:false,
+    instructions:"Interpret the shopping fragment in words in light of pending and results. For a single addition or an answer or correction to a pending addition use add. Otherwise use unclear or cancel. Extract ONLY explicitly supplied fields from words. Never carry over or guess. Use position for an explicit ordinal, colour for a stated colour, relative for cheaper or other. This, that and recommended give no position. Quantity must be explicit. One in the blue one or this one is a pronoun, not a quantity. Use null for every absent field. No approval or writes.",
+    input:[{role:"user" as const,content:JSON.stringify(frame)}],tools:[],tool_choice:"none" as const,
+    text:{format:{type:"json_schema" as const,name:"shopping_fragment",strict:true as const,schema:schema(fragmentSchema)}},
+  };
   intent=toolCall.nullable().parse(intent);
   if (evidence) evidence=decisionSchema.parse(evidence);
   const name=intent?.name;
@@ -43,9 +51,9 @@ type Scenario="normal"|"invalidArgs"|"unsupported"|"fabricated"|"claim"|"injecti
   "missing"|"inconsistent"|"duplicate"|"late"|"exhaust"|"retry"|"retryForever";
 export function fakeProvider(scenario:Scenario="normal"):Provider {
   let retried=false;
-  return async({intent,evidence})=>{
+  return async({intent,evidence,frame})=>{
     const usage={input:350,output:50,total:400};
-    const output=evidence??intent??clarify;
+    const output=frame?simulatedFragment(frame):evidence??intent??clarify;
     switch(scenario) {
       case "invalidArgs":return {output:{name:intent?.name,args:{guest:"foreign"}},usage};
       case "unsupported":return {output:{name:"add_to_cart",args:{}},usage};
