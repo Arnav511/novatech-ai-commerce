@@ -4,6 +4,8 @@ import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import { decisionSchema, GuideError, invalid, limits, timeout, toolCall } from "@/domain/assistant";
 import type { Permit } from "./campaign";
+import {semanticDigest} from "./semantic-digest";
+import {intent as interpretation,privacyVersion,privateText} from "@/domain/guide-semantics";
 import {meaning} from "@/domain/guide-language";
 import {fragmentSchema} from "@/domain/shopping-intent";
 import { payload, unavailable, type Input, type Reply } from "./provider";
@@ -46,7 +48,7 @@ function decode(raw:unknown,input:Input,count:number,permit:Permit):Reply {
       return {output:actual,callId:item.call_id,usage:counters};
     }
     const item=message.parse(output[0]);
-    return {output:(input.language?meaning:input.frame?fragmentSchema:decisionSchema).parse(JSON.parse(item.content[0].text)),usage:counters};
+    return {output:(input.semantic?interpretation:input.language?meaning:input.frame?fragmentSchema:decisionSchema).parse(JSON.parse(item.content[0].text)),usage:counters};
   } catch {return rejected;}
 }
 
@@ -54,8 +56,12 @@ export type EvaluationProvider={
   permit:Permit;
   request:(input:Input,signal:AbortSignal,check:()=>Promise<void>,dispatched:()=>void)=>Promise<Reply>;
 };
-export function responsesAdapter(permit:Permit,key:string,transport:typeof fetch=fetch):EvaluationProvider {
+export function responsesAdapter(permit:Permit,key:string,transport:typeof fetch=fetch,onSemanticDigest?:(digest:string)=>void):EvaluationProvider {
   return {permit,async request(input,signal,check,dispatched) {
+    // Only explicitly injected test transports may rehearse the new boundary offline.
+    const rehearsal=transport!==fetch && (key==="offline" || key==="offline-only");
+    if (input.semantic && (privateText(input.semantic.message) || (!rehearsal &&
+        process.env.GUIDE_MESSAGE_APPROVAL!==privacyVersion))) throw unavailable();
     // Project host, logging and retry behavior must not be inherited from SDK environment defaults.
     let sent=false;
     const client=new OpenAI({
@@ -85,7 +91,10 @@ export function responsesAdapter(permit:Permit,key:string,transport:typeof fetch
         throw new GuideError("SIZE",422,"Input count unavailable or too large. Simplify the request.");
       }
       const response=await client.responses.create(body,options);
-      return decode(response,input,counter.input_tokens,permit);
+      const decoded=decode(response,input,counter.input_tokens,permit);
+      if (input.semantic && onSemanticDigest && decoded.output)
+        onSemanticDigest(semanticDigest(interpretation.parse(decoded.output)));
+      return decoded;
     } catch (error) {
       if (signal.aborted || error instanceof OpenAI.APIConnectionTimeoutError) throw timeout();
       if (error instanceof GuideError) throw error;

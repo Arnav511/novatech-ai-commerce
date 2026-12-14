@@ -1,3 +1,4 @@
+import {privacyVersion} from "@/domain/guide-semantics";
 import {spawn} from "node:child_process";
 import {once} from "node:events";
 import {sql} from "drizzle-orm";
@@ -7,7 +8,7 @@ import {activate,browserConfiguration,browserOrigin,closed,disable,schedule} fro
 
 // M8.2D. Never auto-arm on startup, refresh, invite redemption or a worker restart.
 async function main() {
-  if (!process.stdout.isTTY || process.argv.length!==3 || process.argv[2]!=="--owner-approved" ||
+  if (process.env.GUIDE_MESSAGE_APPROVAL!==privacyVersion || !process.stdout.isTTY || process.argv.length!==3 || process.argv[2]!=="--owner-approved" ||
       process.env.NODE_ENV==="production" || process.env.AI_ENABLED!=="false" ||
       process.env.ASSISTANT_MODE!=="disabled") throw closed();
   const env={...process.env,NODE_ENV:"development" as const,CART_ORIGIN:browserOrigin,

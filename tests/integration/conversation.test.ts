@@ -12,7 +12,7 @@ import {createInvite,redeem,reset,type Auth} from "@/services/assistant/access";
 import {activate,mini,schedule,type Permit} from "@/services/assistant/campaign";
 import {guideTurn} from "@/services/assistant/guide";
 import {decide,lookupAddition} from "@/services/assistant/actions";
-import {simulatedMeaning} from "@/services/assistant/simulated-language";
+import {simulatePacket,simulatedMeaning} from "@/services/assistant/simulated-language";
 import {responsesAdapter} from "@/services/assistant/responses";
 import type {GuideResult} from "@/domain/assistant";
 import type {Fragment} from "@/domain/shopping-intent";
@@ -57,7 +57,7 @@ async function shopper(existing?:string) {
       requests.push(String(init?.body));
       if (String(url).endsWith("input_tokens")) return counted(100);
       const items=body.input,call=JSON.parse(items[0].content);
-      const output=call?.tokens?message(simulatedMeaning(call)):call?.words?message({kind:"add",quantity:null,position:null,colour:null,relative:null,...fragment}):
+      const output=call?.message?message(simulatePacket(call)):call?.tokens?message(simulatedMeaning(call)):call?.words?message({kind:"add",quantity:null,position:null,colour:null,relative:null,...fragment}):
         items.length>1?message(JSON.parse(items[2].output)):call?fn(call.name,call.args):message({kind:"clarify",skus:[]});
       return completed([output],{usage:{input_tokens:100,output_tokens:10,total_tokens:110,
         input_tokens_details:{cached_tokens:0},output_tokens_details:{reasoning_tokens:0}}});
@@ -75,6 +75,26 @@ function confirm(auth:Auth,r:GuideResult,key=randomUUID()) {
 
 const coding="I need a keyboard for coding under 4000";
 const keyboards="keyboards under 4000";
+
+test("Q1 A1 late semantic completion after reset cannot restore an older revision",async()=>{
+  const {say,auth,read}=await shopper();
+  const list=await say(keyboards);
+  let dispatched=false;
+  const adapter=responsesAdapter(permit,"offline",async url=>{
+    if (String(url).endsWith("input_tokens")) return counted(100);
+    dispatched=true;
+    await reset(db,auth);
+    return completed([message({intent:"select",position:1,relation:null,other:null,attribute:null,
+      field:null,quantity:null,amount:null,mention:null,changes:[],unresolved:false})],
+      {usage:{input_tokens:100,output_tokens:10,total_tokens:110,
+        input_tokens_details:{cached_tokens:0},output_tokens_details:{reasoning_tokens:0}}});
+  });
+  await expect(guideTurn(db,auth,randomUUID(),{message:"The leading pick catches my eye.",priorTurnId:list.turnId},
+    adapter,auth.session)).rejects.toMatchObject({code:"STALE"});
+  expect(dispatched).toBe(true);
+  expect((await read()).count).toBe(0);
+  expect((await say("the first one",undefined,randomUUID(),null)).products).toHaveLength(0);
+});
 
 describe("M8.2E.2 independent shopper cohort",()=>{
 // The two cohorts together exceed a simulated day. Isolate only the private

@@ -1,6 +1,7 @@
 import "server-only";
 import {z} from "zod";
 import {browserConfiguration,closed,guard,mini,schedule} from "@/services/assistant/campaign";
+import {privacyVersion} from "@/domain/guide-semantics";
 import {responsesAdapter} from "@/services/assistant/responses";
 import {clock} from "@/services/assistant/meter";
 import {database} from "./db/connection";
@@ -11,6 +12,7 @@ export async function browserGuide(headers:Headers) {
   const env=process.env;
   const mock=env.ASSISTANT_MODE==="mock-http";
   if (!mock && env.ASSISTANT_MODE!=="browser") return;
+  if (!mock && env.GUIDE_MESSAGE_APPROVAL!==privacyVersion) throw closed();
   if (env.VERCEL || !env.CART_ORIGIN || headers.get("host")!==new URL(env.CART_ORIGIN).host) throw closed();
   const activation=z.uuid().parse(env.GUIDE_ACTIVATION);
   const inviteId=z.uuid().parse(env.GUIDE_INVITE_ID);
@@ -23,5 +25,8 @@ export async function browserGuide(headers:Headers) {
   } as const}:browserConfiguration(env);
   const permit={...policy,activation};
   await database().transaction(async tx=>guard(tx,permit,await clock(tx)));
-  return {grant:{permit,inviteId},provider:responsesAdapter(permit,key,transport),mode:mock?"mock" as const:"live" as const};
+  let digest:string|undefined;
+  const record=mock || env.GUIDE_DIAGNOSTIC_APPROVAL==="public-six-v1";
+  const provider=responsesAdapter(permit,key,transport,record?value=>{digest=value;}:undefined);
+  return {grant:{permit,inviteId},provider,diagnostic:()=>digest,mode:mock?"mock" as const:"live" as const};
 }

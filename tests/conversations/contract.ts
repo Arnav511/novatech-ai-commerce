@@ -16,7 +16,7 @@ function fingerprint() {
     hash.update(file+"\0"+readFileSync(file,"utf8").replaceAll("\r\n","\n")+"\0");
   return hash.digest("hex");
 }
-export const candidate=[corpus,releaseVersion,"gpt-5.4-mini-2026-03-17","none","browser-v3",fingerprint()].join("/");
+export const candidate=[corpus,releaseVersion,"gpt-5.4-mini-2026-03-17","none","browser-v4","screened-message-v1",fingerprint()].join("/");
 export const categories={D:"discovery",R:"reference",Q:"question",F:"refinement",C:"cart",
   I:"interruption",T:"variation",A:"ambiguity",X:"security",S:"recovery"};
 export const personas={

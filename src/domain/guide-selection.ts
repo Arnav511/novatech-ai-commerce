@@ -73,6 +73,13 @@ export function inspectReference(message:string,context:Context):string|null|und
   if (interested || (subject!==label && / (?:one|option|result)$/.test(label))) return null;
 }
 
+// A complete pointing gesture has no requirement edit. If it resolves to
+// several products, keep the current list and ask which card was meant.
+export function pointsAtChoice(message:string) {
+  const text=message.trim().toLowerCase().replace(/[.!?]$/,"").replace(/\s+/g," ");
+  return demonstrative.test(text.replace(interest,"").replace(inspect,""));
+}
+
 export function isReadOnlyReference(message:string) {
   const text=message.trim().toLowerCase().replace(/[.!?]$/,"").replace(/\s+/g," ");
   return interest.test(text) || productQuestion.test(text) || inspect.test(text) || text.startsWith("is ") || message.includes("?");

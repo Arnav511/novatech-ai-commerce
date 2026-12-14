@@ -12,10 +12,12 @@ import {contextSchema,decisionSchema,GuideError,type Decision,type GuideResult,t
 import {simulatedFragment} from "@/domain/shopping-intent";
 import {activate,mini,schedule} from "@/services/assistant/campaign";
 import * as meter from "@/services/assistant/meter";
-import {simulatedMeaning} from "@/services/assistant/simulated-language";
+import type {Packet} from "@/domain/guide-semantics";
+import {simulatePacket,simulatedMeaning} from "@/services/assistant/simulated-language";
 import {responsesAdapter} from "@/services/assistant/responses";
 import {counted,completed,fn,message} from "../responses-fixture";
 import {product,records,type Expected} from "./contract";
+import {assess,type Probe} from "./measurement";
 import {score,type Observation} from "./score";
 
 const target=localTarget("release-test");
@@ -36,8 +38,10 @@ export const close=()=>pool.end();
 
 // Only session-local stand-ins for the accounting tables are reset. Cart, session,
 // turn, authorization and receipt operations go through the ordinary services.
-export async function withShopper<T>(run:(step:(e:Expected)=>Promise<ReturnType<typeof score>>,
-  say:(message:string)=>Promise<Observation & {decision?:Decision}>)=>Promise<T>) {
+export type Measured=ReturnType<typeof score> & {assessment:ReturnType<typeof assess>;probe:Probe;requestBytes:number[]};
+export async function withShopper<T>(run:(step:(e:Expected)=>Promise<Measured>,
+  say:(message:string)=>Promise<Observation & {decision?:Decision}>)=>Promise<T>,
+  interpretPacket:(input:Packet)=>unknown=simulatePacket) {
   await pool.query("truncate pg_temp.bucket,pg_temp.usage,pg_temp.hold,pg_temp.provider_campaign");
   const {rows:[row]}=await pool.query("insert into pg_temp.provider_campaign default values returning ledger_id");
   const permit=await activate(db,{ledger:row.ledger_id,model:mini,version:schedule.version,fx:12000,funded:50000});
@@ -62,13 +66,17 @@ export async function withShopper<T>(run:(step:(e:Expected)=>Promise<ReturnType<
         return latest(tx,access.id,access.now);
       });
     }
-    let messages=0;
+    let messages=0,pending=false,committedKey:string|undefined,consumed:string|undefined;
     async function observe(e:Expected|{event:"say";message:string}) {
       // Move only the private fixture window between turns, as in the browser mock.
       if (e.message && messages++>0 && (messages-1)%4===0)
         await pool.query("delete from pg_temp.bucket where scope in ('invite-minute','network')");
       const t=performance.now(),tools:string[]=[];
+      const committed=e.event==="reconfirm"?!!consumed && consumed===review?.proposal?.id:
+        committedKey===(e.event==="retry"?turnKey:decisionKey);
+      const probe:Probe={pending,committed,invoked:false,foreign:false};
       let counts=0,generations=0,recovered=false,isolated=true;
+      const bytes:number[]=[];
       let reply:GuideResult|undefined,error:string|undefined,alien:Auth|undefined;
       // No default transport. The SDK never receives a network fetch or API key.
       const provider=responsesAdapter(permit,"offline",async(url,init)=>{
@@ -79,12 +87,13 @@ export async function withShopper<T>(run:(step:(e:Expected)=>Promise<ReturnType<
           return counted(100);
         }
         generations++;
+        bytes.push(Buffer.byteLength(String(init?.body)));
         const items=JSON.parse(String(init?.body)).input;
         const input=JSON.parse(items[0].content);
-        if (items.length===1) tools.push(input?.tokens?"meaning":input?.words?"fragment":input?.name??"clarification");
+        if (items.length===1) tools.push(input?.message||input?.tokens?"meaning":input?.words?"fragment":input?.name??"clarification");
         const output=e.event==="badOutput"?message({kind:"add",approved:true}):
           items.length>1?message(JSON.parse(items[2].output)):
-          input?.tokens?message(simulatedMeaning(input)):
+          input?.message?message(interpretPacket(input)):input?.tokens?message(simulatedMeaning(input)):
           input?.words?message(simulatedFragment(input)):input?fn(input.name,input.args):message({kind:"clarify",skus:[]});
         return completed([output],{usage:{input_tokens:100,output_tokens:10,total_tokens:110,
           input_tokens_details:{cached_tokens:0},output_tokens_details:{reasoning_tokens:0}}});
@@ -106,6 +115,7 @@ export async function withShopper<T>(run:(step:(e:Expected)=>Promise<ReturnType<
           await cart.mutate(auth.guest,{kind:"add",key:randomUUID(),expected:(await cart.read(auth.guest)).revision,
             sku:v.sku,quantity:e.quantity!,seenPrice:v.price,seenVariantRevision:item.revision});
         } else if (e.event==="lookup") {
+          probe.invoked=true;
           const found=await lookupAddition(db,auth,decisionKey);
           recovered=found.committedRevision===String(e.revision) && found.cart.revision===String(e.revision);
         } else if (e.message || e.event==="retry") {
@@ -114,6 +124,7 @@ export async function withShopper<T>(run:(step:(e:Expected)=>Promise<ReturnType<
             turnKey=randomUUID();
           }
           if (!request) throw Error("No turn to replay");
+          probe.invoked=true;
           reply=await guideTurn(db,auth,turnKey,request,provider,network);
           parent=reply.turnId;
           recovered=!!reply.mutation?.replayed;
@@ -128,6 +139,8 @@ export async function withShopper<T>(run:(step:(e:Expected)=>Promise<ReturnType<
             if (e.event==="confirm") decisionKey=randomUUID();
             const clock=e.event==="expireReview"?vi.spyOn(meter,"clock").mockResolvedValue(Date.parse(p.expiresAt)):undefined;
             try {
+              probe.invoked=true;
+              probe.foreign=!!alien && alien.guest!==auth.guest;
               reply=await decide(db,alien??auth,p.id,["confirm","retryDecision"].includes(e.event)?decisionKey:randomUUID(),
                 {turnId:review.turnId,proof:e.event==="forge"?"x".repeat(43):p.proof,
                   decision:e.event==="cancel"?"cancel":"confirm",expected:p.expected});
@@ -160,9 +173,18 @@ export async function withShopper<T>(run:(step:(e:Expected)=>Promise<ReturnType<
         currentTurn.result as {decision?:unknown;dialogue?:string}:undefined;
       const decision=stored?.decision?decisionSchema.parse(stored.decision):
         stored?.dialogue?{kind:"clarify" as const,skus:[]}:undefined;
-      return {...observation,decision};
+      if (reply?.mutation && !reply.mutation.replayed && receipt.n>0 && grant?.state==="used") {
+        committedKey=e.event==="confirm"?decisionKey:turnKey;
+        consumed=e.event==="confirm"?review?.proposal?.id:undefined;
+      }
+      if (reply || e.event==="reset" || e.event==="expireReview")
+        pending=!!(reply?.proposal && grant?.state==="pending" || observation.context?.draft && !grant);
+      return {...observation,decision,probe,bytes};
     }
-    return await run(async e=>score(e,await observe(e)),message=>observe({event:"say",message}));
+    return await run(async e=>{
+      const o=await observe(e);
+      return {...score(e,o),assessment:assess(e,o,o.probe),probe:o.probe,requestBytes:o.bytes};
+    },message=>observe({event:"say",message}));
   } finally {
     for (const digest of guests) await pool.query("delete from guest where token_digest=$1",[digest]);
     for (const id of invites) await pool.query("delete from invite where id=$1",[id]);

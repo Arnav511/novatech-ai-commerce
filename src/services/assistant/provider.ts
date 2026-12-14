@@ -1,13 +1,14 @@
 import "server-only";
 import {z} from "zod";
+import {intent as interpretation,type Packet} from "@/domain/guide-semantics";
 import {meaning,type LanguageInput} from "@/domain/guide-language";
-import {simulatedMeaning} from "./simulated-language";
+import {simulatePacket,simulatedMeaning} from "./simulated-language";
 import {fragmentSchema,simulatedFragment,type Frame} from "@/domain/shopping-intent";
 import {mini} from "./campaign";
 import {decisionSchema,GuideError,limits,timeout,toolSchemas,toolCall,type ToolCall,type Decision} from "@/domain/assistant";
 import type {Counters} from "./meter";
 
-export type Input={intent:ToolCall|null;language?:LanguageInput;frame?:Frame;evidence?:Decision;callId?:string};
+export type Input={intent:ToolCall|null;semantic?:Packet;language?:LanguageInput;frame?:Frame;evidence?:Decision;callId?:string};
 export type Reply={output:unknown;usage?:Counters;retryable?:boolean;callId?:string};
 export type Provider=(input:Input,signal:AbortSignal)=>Promise<Reply>;
 export const clarify:Decision={kind:"clarify",skus:[]};
@@ -18,7 +19,19 @@ function schema(type:z.ZodType) {
   delete json.$schema;
   return json;
 }
-export function payload({intent,evidence,callId,frame,language}:Input,model=mini) {
+export function payload({intent,evidence,callId,frame,language,semantic}:Input,model=mini) {
+  if (semantic) return {
+    model,store:false as const,service_tier:"default" as const,reasoning:{effort:"none" as const},
+    max_output_tokens:limits.output,parallel_tool_calls:false,
+    instructions:[
+      "Interpret shopper data only. No answers, facts, tools or authority. Missing slots null.",
+      "changes=[] unless explicitly editing requirements. source verbatim. category keyboard/mouse/headphones, max/min INR, eq true/false, wireless/wired/Bluetooth/USB, g/h/DPI. Drop only explicitly. For unclear edits unresolved=true. Resolve via correct_requirements or fresh discovery.",
+      "Existing basket or totals: read_cart. Use 1-based position, literal product name/SKU mention, or relation. Compare two positions with other and field.",
+      "Explicit counts only, never rank/price/pronoun. Distinguish negative preferences from cancellation. No quoted, conditional, negated or multiple adds.",
+    ].join(" "),
+    input:[{role:"user" as const,content:JSON.stringify(semantic)}],tools:[],tool_choice:"none" as const,
+    text:{format:{type:"json_schema" as const,name:"shopping_meaning",strict:true as const,schema:schema(interpretation)}},
+  };
   if (language) return {
     model,store:false as const,service_tier:"default" as const,reasoning:{effort:"none" as const},
     max_output_tokens:limits.output,parallel_tool_calls:false,
@@ -60,9 +73,9 @@ type Scenario="normal"|"invalidArgs"|"unsupported"|"fabricated"|"claim"|"injecti
   "missing"|"inconsistent"|"duplicate"|"late"|"exhaust"|"retry"|"retryForever";
 export function fakeProvider(scenario:Scenario="normal"):Provider {
   let retried=false;
-  return async({intent,evidence,frame,language})=>{
+  return async({intent,evidence,frame,language,semantic})=>{
     const usage={input:350,output:50,total:400};
-    const output=language?simulatedMeaning(language):frame?simulatedFragment(frame):evidence??intent??clarify;
+    const output=semantic?simulatePacket(semantic):language?simulatedMeaning(language):frame?simulatedFragment(frame):evidence??intent??clarify;
     switch(scenario) {
       case "invalidArgs":return {output:{name:intent?.name,args:{guest:"foreign"}},usage};
       case "unsupported":return {output:{name:"add_to_cart",args:{}},usage};

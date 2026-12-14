@@ -81,7 +81,14 @@ export async function redeem(db:Database,guestToken:string,code:string,network:s
 export async function latest(tx:Tx,id:string,now:number) {
   const [row]=await tx.select().from(turns).where(and(eq(turns.sessionId,id),eq(turns.state,"done")))
     .orderBy(desc(turns.createdAt)).limit(1);
-  return row && +row.expiresAt>now ? row : undefined;
+  if (!row || +row.expiresAt<=now) return;
+  // A failed or interrupted interpretation cannot revive the last completed
+  // snapshot. Keep its revision ID for reconnect, never its actionable choices.
+  const [barrier]=await tx.select({context:turns.context}).from(turns).where(and(
+    eq(turns.sessionId,id),sql`${turns.createdAt} > ${row.createdAt.toISOString()}::timestamptz`,
+    sql`${turns.state} in ('pending','failed') and ${turns.context}->>'unresolved'='true'`
+  )).orderBy(desc(turns.createdAt)).limit(1);
+  return barrier?{...row,context:barrier.context}:row;
 }
 
 export async function reset(db:Database,auth:Auth,end=false) {

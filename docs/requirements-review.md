@@ -2,6 +2,14 @@
 
 **Stage** — Understand complete · **Decision owner** — Project owner · **Status** — D1–D8 approved on 7 December 2026
 
+## Pending D7 review
+
+**15 December 2026 · M8.2E.3B · Proposed only.** D4, D7, D8, A1–A4, Q1–Q2, Q5–Q6. The existing minimized external-processing approval does not establish permission to transmit free-form current-message text. The token-only boundary lost ordinary shopping meaning. The [candidate and operator plan](system-design.md#m82e3b--15-december-2026--offline-candidate-only) prepares a distinct screened-message-v1 policy, disabled for live use. No D1–D8 approval is changed.
+
+- The owner must approve sending a screened current message and the listed bounded shopping fields for **both** token counting and generation, the processing location, data controls and residual personal-data risk. Require renewed shopper disclosure and affirmative consent for each new restricted session. No raw transcript retention by the application. Automated screening is fallible.
+- Separately approve the exact code fingerprint, review the synthetic labels and authorize each proposed restricted run after fresh financial reconciliation. N01 needs a dedicated ₹7.56 ceiling inside existing caps. Neither a model interpretation nor consent to processing grants cart authority. No approval for public access or an increased allowance is requested.
+- Preserve the independent first attempt at 0/20. New offline measures cannot establish independent generalization or replace the live Q6 release gate.
+
 ## Assessment
 
 **Ready for Planning.** The minimum deliverable is a deployed, functional cart-only website. A shopper can find a known model directly or describe a need, inspect the evidence and authorize an exact addition. Both journeys end in the same independently validated cart. Neither journey has been tested yet.

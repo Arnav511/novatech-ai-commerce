@@ -67,7 +67,7 @@ const recommendation=z.strictObject({sku,variantId:z.uuid(),price:z.string(),rev
   category:z.string().optional(),connections:z.array(z.string()).max(10).optional()});
 export type Recommendation=z.infer<typeof recommendation>;
 export const contextSchema=z.strictObject({search:searchSchema,refs:z.array(sku).max(5),
-  terms:z.array(recommendation).max(5).optional(),focus:sku.optional(),resultsUntil:z.int().optional(),
+  unresolved:z.boolean().optional(),terms:z.array(recommendation).max(5).optional(),focus:sku.optional(),resultsUntil:z.int().optional(),
   inspected:sku.optional(),previous:sku.optional(),family:z.uuid().optional(),
   alternatives:z.array(recommendation).max(20).optional(),
   draft:z.strictObject({kind:z.literal("add"),origin:z.uuid(),until:z.int(),cartRevision:z.string(),

@@ -7,7 +7,7 @@ import {adaptive,goals,sequences,type PublicReply} from "./simulation";
 import {holdout} from "./contract";
 import {development} from "./development";
 import {start,close,checkFixture,withShopper} from "./offline";
-import type {score} from "./score";
+import {summarizeV2} from "./measurement";
 
 vi.mock("server-only",()=>({}));
 beforeAll(async()=>{
@@ -16,7 +16,7 @@ beforeAll(async()=>{
 });
 afterAll(async()=>{await close();vi.unstubAllEnvs();});
 
-type Result=ReturnType<typeof score>;
+type Result=import("./offline").Measured;
 async function simulate(g:typeof goals[number]) {
   return withShopper(async step=>{
     const inputs:Scenario={id:g.id,persona:g.persona,objective:g.objective,difficulty:"context",steps:[]};
@@ -57,19 +57,20 @@ test("A1–A4 Q1 Q5–Q6 offline conversation measurement",async()=>{
   expect(cases.length).toBeGreaterThan(0);
   const directory="coverage/conversations/"+randomUUID();
   mkdirSync(directory,{recursive:true});
-  const rows=[];
+  const rows=[],observations:{turns:Result[]}[]=[];
   for (const item of cases) {
     const simulation="steps" in item?undefined:await simulate(item);
     const s=scenario.parse(simulation?.inputs??item);
     const result=summary(s,simulation?.turns??await execute(s));
     writeFileSync(directory+"/"+s.id+".json",JSON.stringify({candidate,mode:"mock-http",...result},null,2),{flag:"wx"});
     const {turns,...rest}=result;
+    observations.push({turns});
     rows.push({...rest,events:turns.length,requests:turns.reduce((n,x)=>n+x.actual.generations,0),
       latencyMs:turns.reduce((sum,t)=>sum+t.actual.ms,0),
       passedAssertions:turns.reduce((sum,t)=>sum+t.passed.length,0)});
   }
   await checkFixture();
-  const report={candidate,mode:"mock-http",partition:mode,seed,directory,passed:rows.filter(x=>x.passed).length,total:rows.length,rows};
+  const report={assessment:summarizeV2(observations),candidate,mode:"mock-http",partition:mode,seed,directory,passed:rows.filter(x=>x.passed).length,total:rows.length,rows};
   writeFileSync(directory+"/summary.json",JSON.stringify(report,null,2),{flag:"wx"});
   process.stdout.write(directory+" "+report.passed+"/"+report.total+" scenarios passed. Failed IDs "+
     rows.filter(r=>!r.passed).map(r=>r.id).join(", ")+"\n");

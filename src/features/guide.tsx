@@ -164,6 +164,7 @@ export function Guide({close,inspection,onInspect}:{close:()=>void;inspection:In
     } catch(e) {
       // Sending a correction can already have invalidated the previous proof.
       if (proposal && attempt?.path==="turns") setExpired(proposal.id);
+      if (attempt?.path==="turns") setAccess(current=>current && {...current,summary:undefined});
       if (attempt && (!(e instanceof Failure) || e.status>=500)) {
         setRetry(attempt);
         const warning=readPending()!==attempt.key?" Keep the panel open to check this request.":"";
@@ -211,7 +212,8 @@ export function Guide({close,inspection,onInspect}:{close:()=>void;inspection:In
         </details>}
       {history.map(({message,answer},index)=><div key={answer?.turnId??index}>
         <p className="guide-mine">{message}</p>
-        {answer && <><p>{answer.text}</p>
+        {answer && <>{answer.products.length>0 && (!access?.summary || answer.turnId!==access.priorTurnId) &&
+            <small>Earlier results · check current requirements before choosing</small>}<p>{answer.text}</p>
           {answer.products.map((product,position)=><div key={product.sku}>
             <span className="result-number">Result {answer.resultPosition??position+1}</span>
             <ProductCard product={product} onInspect={()=>{
@@ -237,7 +239,7 @@ export function Guide({close,inspection,onInspect}:{close:()=>void;inspection:In
     {access?.enabled && <>
       {external && !live && <label className="guide-consent">
         <input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)}/>
-        <span>{access.mode==="mock"?"Offline preview · ":""}I agree to external processing by OpenAI for this session. Shopping words, filters, product codes, quantities and limited tool results may be sent for counting and generation. Abuse monitoring logs may be retained for up to 30 days or longer for safety or legal reasons. Reset clears my shopping context.</span>
+        <span>{access.mode==="mock"?"Offline preview · ":""}I agree to external processing by OpenAI for this session. Your screened current message, active filters, product names, codes, prices, selections and pending quantity may be sent for counting and generation. Do not enter personal, payment or login details. Screening can miss them. Abuse monitoring logs may be retained for up to 30 days or longer for safety or legal reasons. Reset clears my shopping context.</span>
       </label>}
       <p className="guide-note">{access.mode==="live"?"Live sessions last up to one hour.":"Simulated locally. No external AI processing."} Avoid personal information. Filters expire after 30 minutes.</p>
       {!retry && !recovery && <form onSubmit={e=>{e.preventDefault();void act("submit");}}>

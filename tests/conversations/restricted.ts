@@ -7,6 +7,8 @@ import {chromium} from "@playwright/test";
 import {Pool} from "pg";
 import {localTarget} from "@/server/db/connection";
 import {browserOrigin,mini,schedule} from "@/services/assistant/campaign";
+import {privacyVersion} from "@/domain/guide-semantics";
+import {diagnosticApproval} from "./diagnostics";
 import {candidate} from "./contract";
 import {ceiling,pilot,pilots,requireSafe,type Pilot} from "./pilot";
 
@@ -23,7 +25,9 @@ async function main() {
     env.AI_MODEL===mini && env.AI_RATE_VERSION===schedule.version && env.AI_INR_PAISE_PER_USD==="12000" &&
     env.AI_PRIVACY_APPROVED==="true" && env.AI_COUNT_VERIFIED_FREE==="true" && env.AI_LEDGER_ID &&
     Date.now()>=schedule.from && Date.now()<schedule.until && !env.DEBUG && !env.PWDEBUG);
-  requireSafe(env.APPROVED_CONVERSATION_CANDIDATE===candidate);
+  requireSafe(env.APPROVED_CONVERSATION_CANDIDATE===candidate && env.GUIDE_MESSAGE_APPROVAL===privacyVersion);
+  if (id==="N01") requireSafe(env.GUIDE_DIAGNOSTIC_APPROVAL===diagnosticApproval &&
+    env.APPROVED_DIAGNOSTIC_MICRO_INR==="7560000" && ceiling(id)===7560000);
   execFileSync("git",["diff","--quiet","HEAD","--","src","catalog","package-lock.json","tests/conversations"]);
   const funded=Number(env.AI_FUNDED_PAISE);
   requireSafe(Number.isSafeInteger(funded) && funded>0 && funded<=50000);
@@ -65,7 +69,9 @@ async function main() {
       await page.getByLabel("Message Guide").waitFor({timeout:180000});
       save(id+".started",{id,candidate,initial});
       let previous=initial;
-      await pilot(page,id,{mode:"live",beforeMessage:async()=>{
+      await pilot(page,id,{mode:"live",
+        interpretation:(turn,status)=>save(id+".interpretation."+turn,{candidate,turn,status}),
+        beforeMessage:async()=>{
         await wait(16000);
         const fresh=await audit(1260000);
         requireSafe(fresh.microINR===previous.microINR);

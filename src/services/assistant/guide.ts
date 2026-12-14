@@ -5,8 +5,9 @@ import {z} from "zod";
 import {contextSchema,decisionSchema,GuideError,invalid,limits,stale,timeout,turnBody,toolCall,
   type Candidate,type Context,type GuideResult,type TurnBody,type ToolCall,type Search} from "@/domain/assistant";
 import {describeChoice,familyOf,forgetChoice,questionField,selectedVariant,variantChoice} from "@/domain/guide-context";
-import {interruption,languageInput,resolveMeaning,topic,type Topic} from "@/domain/guide-language";
-import {isReadOnlyReference} from "@/domain/guide-selection";
+import {topic,type Topic} from "@/domain/guide-language";
+import {applyChanges,intent,packet,proposedCount,target,type Interpretation} from "@/domain/guide-semantics";
+import {isReadOnlyReference,pointsAtChoice} from "@/domain/guide-selection";
 import {allChoices,askForMissing,cancels,inspectReference,resolveFragment,selectedQuantity,shoppingFrame,type Frame} from "@/domain/shopping-intent";
 import {interpret} from "@/domain/guide-intent";
 import type {Database} from "@/server/db/connection";
@@ -43,6 +44,7 @@ async function start(db:Database,auth:Auth,key:string,body:TurnBody,network:stri
         return {recovered:await recoverTurn(tx,cart,old)};
       }
       if (prior?.id!==old.id || old.state!=="done") throw stale();
+      if (!isDeepStrictEqual(prior.context,old.context)) throw stale();
       return {row:old,replay:true as const,context:contextSchema.parse(old.context)};
     }
     if ((prior?.id??null)!==body.priorTurnId) throw stale();
@@ -66,6 +68,8 @@ async function start(db:Database,auth:Auth,key:string,body:TurnBody,network:stri
       }
     }
     const [row]=await tx.insert(turns).values({sessionId:access.id,requestKey:key,inputMac,state:"pending",
+      context:context && !evaluation && !recognize(body.message,context.refs,context.terms)?
+        {search:context.search,refs:[],unresolved:true}:null,
       createdAt:sql`clock_timestamp()`,expiresAt:new Date(Math.min(access.now+1800000,+access.expiresAt))}).returning();
     return {row,replay:false as const,context,revision:cart.revision};
   });
@@ -197,17 +201,22 @@ const focusOutcome=z.enum(["selected","ambiguous","stale"]);
 // Read-only selection always follows the order of the original cards. Requery
 // catalog facts by identity without treating a new ranking as the old list.
 async function focusReply(db:Database,auth:Auth,row:Turn,prior:Context,sku:string|null,paid:boolean,
-  field?:Topic,replay?:z.infer<typeof focusOutcome>,family?:string,message=""):Promise<GuideResult> {
+  field?:Topic,replay?:z.infer<typeof focusOutcome>,family?:string,message="",other?:string):Promise<GuideResult> {
   let context=forgetChoice(prior);
   const shown=prior.terms??[];
   let outcome=replay??(sku?"selected":"ambiguous");
-  let product:Candidate|undefined;
+  let product:Candidate|undefined,comparison:Candidate|undefined;
   if (outcome==="selected") {
-    const {products:current,alternatives}=await eligible(db,prior.search);
+    const {products:models,alternatives}=await eligible(db,prior.search,undefined,60);
+    const current=[...models,...alternatives];
     const unchanged=shown.length===prior.refs.length && shown.every((term,i)=>
       term.sku===prior.refs[i] && current.some(c=>c.sku===term.sku && isDeepStrictEqual(reference(c),term)));
     const selected=allChoices(prior).find(t=>t.sku===sku);
-    if (unchanged && selected) product=[...current,...alternatives].find(c=>c.sku===sku && isDeepStrictEqual(reference(c),selected));
+    if (unchanged && selected) product=current.find(c=>c.sku===sku && isDeepStrictEqual(reference(c),selected));
+    if (other) {
+      comparison=current.find(c=>c.sku===other && prior.refs.includes(other));
+      if (!comparison || other===sku) product=undefined;
+    }
     if (product) {
       context.focus=product.sku;
       context.family=family;
@@ -225,13 +234,15 @@ async function focusReply(db:Database,auth:Auth,row:Turn,prior:Context,sku:strin
     const access=await verify(tx,auth,row.id,replay?"done":"pending");
     if (context.resultsUntil && context.resultsUntil<=access.now) throw stale();
     if (!replay) await tx.update(turns).set({state:"done",context:contextSchema.parse(context),
-      result:{focusOutcome:outcome,field}}).where(eq(turns.id,row.id));
+      result:{focusOutcome:outcome,field,other}}).where(eq(turns.id,row.id));
   });
   const selected=allChoices(prior).find(t=>t.sku===product?.sku);
   const index=selected?shown.findIndex(t=>t.product===selected.product):-1;
   const position=index<0?undefined:index+1;
   const text=product?
-    describeChoice(product,index+1,selected?.option,field,family):
+    describeChoice(product,index+1,selected?.option,field,family)+
+      (comparison?" "+describeChoice(comparison,prior.refs.indexOf(comparison.sku)+1,
+        shown.find(t=>t.sku===comparison?.sku)?.option,field):""):
     outcome==="stale"?"Those results have changed. Search again to see current options.":
       "Which item did you mean? Choose a result number or name from the latest list.";
   return {kind:product?"matches":"clarify",turnId:row.id,expiresAt:row.expiresAt.toISOString(),simulated:!paid,
@@ -241,6 +252,22 @@ async function focusReply(db:Database,auth:Auth,row:Turn,prior:Context,sku:strin
 function reference({sku,variantId,stock,price,revision,name,facts,id,category,connections}:Candidate) {
   return {sku,variantId,stock,price,revision,name,product:id,category,connections,option:facts.find(f=>f.startsWith("Colour "))?.slice(7)};
 }
+
+async function namedSnapshot(db:Database,context:Context,row:Turn,m:Interpretation):Promise<Context|undefined> {
+  const key=m.mention!.toLowerCase();
+  const {products,alternatives}=await eligible(db,context.search,undefined,60);
+  const matches=[...products,...alternatives].filter(p=>p.name.toLowerCase()===key || p.sku.toLowerCase()===key);
+  if (!matches.length || new Set(matches.map(p=>p.id)).size!==1) return;
+  const primary=matches[0];
+  return {search:context.search,refs:[primary.sku],terms:[reference(primary)],
+    alternatives:matches.slice(1).map(reference),resultsUntil:+row.expiresAt};
+}
+
+const explanations:Record<string,string>={
+  privacy:"Please send a shorter request without personal details, links or credentials. I can only read the catalog and your cart without addition approval. Earlier choices are paused.",
+  requirements:"Please clarify your requirements before choosing an item. Earlier results are paused.",
+  unsupported:"I can search products, read your cart or help add one item type. Use the manual cart to edit items. Purchasing is unavailable.",
+};
 
 export async function guideTurn(db:Database,auth:Auth,key:string,request:TurnBody,
   provider:Adapter=fakeProvider(),network="local"):Promise<GuideResult> {
@@ -254,14 +281,14 @@ export async function guideTurn(db:Database,auth:Auth,key:string,request:TurnBod
   const {row,replay,context}=admission;
   try {
     if (replay) {
-      const focus=z.object({focusOutcome,field:topic.optional()}).safeParse(row.result);
-      if (focus.success) return focusReply(db,auth,row,context,context.focus??null,paid,focus.data.field,focus.data.focusOutcome,context.family);
+      const focus=z.object({focusOutcome,field:topic.optional(),other:z.string().optional()}).safeParse(row.result);
+      if (focus.success) return focusReply(db,auth,row,context,context.focus??null,paid,focus.data.field,focus.data.focusOutcome,context.family,"",focus.data.other);
       const stored=z.object({dialogue}).safeParse(row.result);
       if (stored.success) return conversationalReply(row,context,stored.data.dialogue,paid);
     }
     const action=recognize(body.message,context?.refs??[],context?.terms);
     if (evaluation && action) throw closed(); // Q6 is read-only even for a direct shopper command.
-    if (action && !replay) {
+    if (action && !replay && !context?.unresolved) {
       const previous=forgetChoice(context??{search:emptySearch,refs:[]});
       const family=context && !action.direct && action.byReference && familyOf(body.message,context);
       if (family) return await conversation(db,auth,row,body,context!,admission.revision,provider,deadline,undefined,
@@ -273,10 +300,12 @@ export async function guideTurn(db:Database,auth:Auth,key:string,request:TurnBod
     }
     let next=interpret(body.message,context);
     let interpreted=false;
+    let suspended=context?.unresolved??false;
+    let reason:string|undefined;
     if (!evaluation && !replay && next.call?.name!=="read_cart") {
       let prior:Context=context??{search:emptySearch,refs:[]};
-      // An inspection hint is untrusted and never enters direct recognition.
-      // It can point only to a displayed SKU or the selected sibling.
+      // Do not let a partial local filter resolve a previously uncertain change.
+      if (prior.unresolved) next={search:prior.search,call:null};
       if (body.inspectedSku && (prior.refs.includes(body.inspectedSku) || prior.focus===body.inspectedSku)) {
         const last=prior.focus??prior.inspected;
         prior={...forgetChoice(prior),inspected:body.inspectedSku,
@@ -285,78 +314,111 @@ export async function guideTurn(db:Database,auth:Auth,key:string,request:TurnBod
       const text=body.message;
       const draft=(target:string|null,quantity:number|null,family?:string)=>
         conversation(db,auth,row,body,prior,admission.revision,provider,deadline,undefined,{target,quantity,family});
-      const focus=(sku:string|null,field?:Topic,family?:string)=>
-        focusReply(db,auth,row,prior,sku,paid,field,undefined,family,text);
-      // Negative preferences replace the colour constraint, not the entire search.
-      const reject=/^(?:i )?(?:do not|don['’]?t|dont) want (?:the )?(black|white|red|blue)(?: one)?[.!]?$/i.exec(text);
-      if (reject && prior.search.category) {
-        next=interpret("without "+reject[1]+" instead",prior);
-      } else if (cancels(text) || /\b(?:never\s*mind|forget (?:that|it)|cancel|something else)\b/i.test(text)
-        || /\b(?:do not|don['’]?t|dont|never) (?:add|put|include)\b/i.test(text)) {
-        return await conversation(db,auth,row,body,prior,admission.revision,provider,deadline);
-      } else if (!interruption(text)) {
-        const variant=variantChoice(text,prior);
-        if (variant!==undefined)
-          return await (variant && prior.draft?draft(variant,prior.draft.quantity):focus(variant));
-        // A question about a property can also parse as a valid search
-        // ("is it blue?"). Do not replace the list in that case.
-        const field=questionField(text);
-        const sku=inspectReference(text,prior);
-        if (sku) {
-          const family=familyOf(text,prior);
-          const specific=family && selectedVariant(prior,family);
-          if (prior.draft && !isReadOnlyReference(text)) return await draft(specific||sku,prior.draft.quantity);
-          return await focus(specific||sku,field,specific?undefined:family??
-            (sku===prior.focus && field?prior.family:undefined));
-        }
-        // A failed demonstrative cannot turn into a fresh category query.
-        if (sku===null && next.call) return await focus(null);
-        if (next.call?.name==="get_variant") return await focus(next.call.args.sku);
-        const quantity=selectedQuantity(text);
-        if (prior.focus && quantity && !prior.draft)
-          return await draft(prior.family?null:prior.focus,quantity,prior.family);
-        // Unambiguous search and cart fragments keep their bounded fast paths.
-        if (!next.call && prior.search.category) {
-          const fresh=interpret(text);
-          if (fresh.search.category && fresh.search.category!==prior.search.category) next=fresh;
-        }
-        if (field && /\b(it|this|that|its)\b/i.test(text)) next={search:prior.search,call:null};
-        const frame=shoppingFrame(text,prior);
-        const correction=prior.draft && /\b(actually|instead|make|change|switch|meant)\b/i.test(text);
-        if (frame && (!next.call || correction) && !isReadOnlyReference(text.replace(/\?$/,"")))
-          return await conversation(db,auth,row,body,prior,admission.revision,provider,deadline,frame);
+      const focus=(sku:string|null,field?:Topic,family?:string,other?:string)=>
+        focusReply(db,auth,row,prior,sku,paid,field,undefined,family,text,other);
+      const cancel=()=>conversation(db,auth,row,body,prior,admission.revision,provider,deadline);
+      if (cancels(text)) return await cancel();
+      const variant=variantChoice(text,prior);
+      if (variant!==undefined)
+        return await (variant && prior.draft?draft(variant,prior.draft.quantity):focus(variant));
 
-        if (!next.call) {
-          const language=!quantity && languageInput(text,prior);
-          if (language) {
-            let reply;
-            for (let i=1;i<=Math.min(limits.calls,1+limits.retries);i++) {
-              reply=await dispatch(db,auth,row.id,provider,{intent:null,language},i,deadline);
-              if (!reply.retryable) break;
-            }
-            if (!reply || reply.retryable) throw unavailable();
-            const route=resolveMeaning(language,reply.output,prior);
-            if (route.kind==="focus") {
-              const family=familyOf(text,prior);
-              const specific=family && selectedVariant(prior,family);
-              return await focus(specific||route.target,route.field,specific?undefined:family??
-                (route.field && route.target===prior.focus?prior.family:undefined));
-            }
-            if (route.kind==="draft") return await draft(route.target,route.quantity);
-            if (route.kind==="search") next=route.result;
-            // Interpretation replaces the tool echo. Never start a second retry budget.
-            interpreted=true;
-          }
-          if (sku===null && !next.call && prior.refs.length) return await focus(null);
-        }
-      } else if (!next.call) {
-        // Clear unsafe or interrupted action state locally, including prior focus.
+      const field=questionField(text);
+      const sku=inspectReference(text,prior);
+      if (sku) {
+        const family=familyOf(text,prior);
+        const specific=family && selectedVariant(prior,family);
+        if (prior.draft && !isReadOnlyReference(text)) return await draft(specific||(family?null:sku),prior.draft.quantity,specific?undefined:family);
+        return await focus(specific||sku,field,specific?undefined:family??
+          (sku===prior.focus && field?prior.family:undefined));
+      }
+      // Invalid ranks and demonstratives are not new searches.
+      if (sku===null && (next.call || pointsAtChoice(text) || /^(?:the )?(?:(?:number |#)\w+|(?:first|second|third|fourth|fifth|last|blue|black|red|white|wireless|wired)(?: one)?)[.!?]?$/i.test(text)))
+        return await focus(null);
+      if (next.call?.name==="get_variant") return await focus(next.call.args.sku);
+      const quantity=selectedQuantity(text);
+      if (prior.focus && quantity && !prior.draft)
+        return await draft(prior.family?null:prior.focus,quantity,prior.family);
+      if (!next.call && prior.search.category) {
+        const fresh=interpret(text);
+        if (fresh.search.category && fresh.search.category!==prior.search.category) next=fresh;
+      }
+      if (field && /\b(it|this|that|its)\b/i.test(text)) next={search:prior.search,call:null};
+      // Retain the bounded extractor only for an explicit add or slot response.
+      // Words such as cart, want or like are insufficient evidence on their own.
+      const frame=shoppingFrame(text,prior);
+      const correction=prior.draft && /\b(actually|instead|make|change|switch|meant)\b/i.test(text);
+      if (frame && (!next.call || correction) && !isReadOnlyReference(text.replace(/\?$/,"")) &&
+          (/\b(add|put|include|place|review|toss|pop)\b/i.test(text) ||
+            prior.draft && !/\b(cart|basket)\b/i.test(text)))
+        return await conversation(db,auth,row,body,prior,admission.revision,provider,deadline,frame);
+
+      if (!next.call) {
         interpreted=true;
+        const input=packet(text,prior);
+        let m:Interpretation|undefined;
+        if (input) {
+          let reply;
+          for (let i=1;i<=Math.min(limits.calls,1+limits.retries);i++) {
+            reply=await dispatch(db,auth,row.id,provider,{intent:null,semantic:input},i,deadline);
+            if (!reply.retryable) break;
+          }
+          if (!reply || reply.retryable) throw unavailable();
+          const parsed=intent.safeParse(reply.output);
+          if (!parsed.success) throw invalid();
+          m=parsed.data;
+        }
+        if (!m || m.unresolved || m.intent==="ambiguous") {
+          suspended=true;
+          reason=!m?"privacy":"requirements";
+        } else if (m.changes.length || ["discover","refine","correct_requirements"].includes(m.intent)) {
+          const resolves=!prior.unresolved || m.intent==="correct_requirements" ||
+            (m.intent==="discover" && m.changes.some(change=>change.key==="category"));
+          const search=resolves && ["discover","refine","correct_requirements","negate"].includes(m.intent)?
+            applyChanges(prior,m,text):undefined;
+          if (!search) {suspended=true;reason="requirements";}
+          else next={search,call:{name:"search_products",args:search}};
+        } else if (m.intent==="read_cart") {
+          next={search:prior.search,call:{name:"read_cart",args:{}}};
+        } else if (m.intent==="cancel" || m.intent==="negate") return await cancel();
+        else if (m.intent==="unsupported") {reason="unsupported";suspended=true;}
+        else if (prior.unresolved) reason="requirements";
+        else {
+          if (m.intent==="compare") {
+            const first=m.position && prior.refs[m.position-1],other=m.other && prior.refs[m.other-1];
+            if (!first || !other || first===other || !m.field) return await focus(null);
+            return await focus(first,m.field,undefined,other);
+          }
+          let chosen=target(prior,m,text);
+          // Explicit, literal names/codes can identify a catalog item outside the
+          // top five. Retrieve it under the same requirements before assigning rank.
+          if (!chosen && m.mention && !m.position && !m.relation && text.toLowerCase().includes(m.mention.toLowerCase())) {
+            const resolved=await namedSnapshot(db,prior,row,m);
+            if (resolved) {
+              prior=resolved;
+              chosen=target(prior,m,text);
+            }
+          }
+          const family=m.attribute || m.position?undefined:familyOf(text,prior);
+          const specific=family && selectedVariant(prior,family);
+          if (family && !chosen && !m.relation && !m.position)
+            chosen=specific||prior.terms?.find(t=>t.product===family)?.sku;
+          if (["add","variant","quantity","correct"].includes(m.intent)) {
+            const count=proposedCount(text,m,prior);
+            if (!count || !chosen && (m.mention || m.position || m.relation || m.attribute)) return await focus(null);
+            const unresolvedFamily=family??(!m.position && !m.attribute && !m.mention?prior.family:undefined);
+            if (unresolvedFamily && !specific) return await draft(null,count.quantity,unresolvedFamily);
+            return await draft(specific||chosen||null,count.quantity);
+          }
+          if (!chosen || m.quantity || (m.intent==="question" && !m.field)) return await focus(null);
+          return await focus(specific||chosen,m.field??undefined,specific?undefined:family??
+            (m.field && chosen===prior.focus?prior.family:undefined));
+        }
       }
     }
     const {search,call}=replay
       ? {search:context.search,call:z.object({call:toolCall.nullable()}).parse(row.result).call}
       : next;
+    if (replay) reason=z.object({reason:z.string().optional()}).parse(row.result).reason;
     const planned=replay ? z.object({decision:decisionSchema}).parse(row.result).decision : interpreted?undefined:
       (await run(db,auth,row.id,provider,search,call,deadline)).decision;
     // Resolve facts again after the provider wait, including on response-loss recovery.
@@ -368,15 +430,15 @@ export async function guideTurn(db:Database,auth:Auth,key:string,request:TurnBod
     const refs=listing?decision.skus:context?.refs??[];
     const terms=listing?current.products.map(reference):context?.terms;
     const alternatives=listing?current.alternatives?.map(reference):context?.alternatives;
-    const snapshot=contextSchema.parse({...(call?.name==="read_cart" && context?{...context,draft:undefined}:{}),
+    const snapshot=contextSchema.parse(suspended && !listing?{search,refs:[],unresolved:true}:{...(call?.name==="read_cart" && context?{...context,draft:undefined}:{}),
       search,refs,terms,alternatives,resultsUntil:listing?+row.expiresAt:context?.resultsUntil});
     await db.transaction(async tx=>{
       await verify(tx,auth,row.id,replay?"done":"pending");
       if (!replay) {
-        await tx.update(turns).set({state:"done",result:{decision,call},context:snapshot}).where(eq(turns.id,row.id));
+        await tx.update(turns).set({state:"done",result:{decision,call,reason},context:snapshot}).where(eq(turns.id,row.id));
       }
     });
-    return {turnId:row.id,kind:decision.kind,products:current.products,text:current.text,simulated:!paid,
+    return {turnId:row.id,kind:decision.kind,products:current.products,text:reason?explanations[reason]:current.text,simulated:!paid,
       expiresAt:row.expiresAt.toISOString(),summary:summarize(snapshot)};
   } catch (error) {
     if (!replay) await db.update(turns).set({state:"failed"}).where(and(eq(turns.id,row.id),eq(turns.state,"pending")));

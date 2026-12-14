@@ -71,7 +71,7 @@ export async function assistantRequest(req:NextRequest,action:Action,id?:string)
       const key=z.uuid().parse(req.headers.get("idempotency-key"));
       const result=action==="turn"?await guideTurn(db,auth,key,turnBody.parse(body),browser?.provider,network):
         await decide(db,auth,z.uuid().parse(id),key,decisionBody.parse(body));
-      const response=ok({...result,simulated:mode!=="live"});
+      const response=ok({...result,simulated:mode!=="live",semanticDigest:browser?.diagnostic()});
       if (result.mutation) response.cookies.set(cookieName,guest,{path:"/",httpOnly:true,secure,sameSite:"lax",
         expires:new Date(result.mutation.cart.expiresAt)});
       return response;

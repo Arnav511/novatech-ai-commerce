@@ -3,7 +3,7 @@ import {expect,test} from "@playwright/test";
 import {pilot,type Metric} from "../conversations/pilot";
 
 test("A1–A4 rehearse the restricted R01 script with offline browser accounting",async({page})=>{
-  test.setTimeout(75000);
+  test.setTimeout(120000);
   await page.goto("/products");
   await page.getByRole("button",{name:"Guide",exact:true}).click();
   const panel=page.getByRole("dialog",{name:"Shopping Guide"});
@@ -19,9 +19,19 @@ test("A1–A4 rehearse the restricted R01 script with offline browser accounting
     "--conditions=react-server","--import","tsx","tests/guide-http/control.ts",cmd]);
   let n=0;
   try {
+    const diagnostics:Metric[]=[];
+    await pilot(page,"N01",{mode:"mock",beforeMessage:async()=>{if (++n===5) control("next-minute");},
+      record:async m=>{diagnostics.push(m);}});
+    expect(diagnostics.map(m=>m.interpretation)).toEqual(Array(6).fill("passed"));
+    expect(diagnostics.map(m=>m.revision)).toEqual(Array(6).fill("0"));
+    control("next-minute");
+    n=0;
+    await panel.getByRole("button",{name:"Reset"}).click();
+    await expect(panel.getByText("What are you looking for?")).toBeVisible();
     await pilot(page,"R01",{mode:"mock",beforeMessage:async()=>{if (++n===5) control("next-minute");},
       record:async m=>{metrics.push(m);}});
     expect(metrics.map(m=>m.revision)).toEqual(["0","0","0","0","1","1"]);
     expect(metrics.at(-1)?.subtotal).toBe("3299.50");
+    expect(n).toBe(5);
   } finally {control("stop");}
 });

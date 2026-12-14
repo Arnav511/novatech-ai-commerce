@@ -1,6 +1,7 @@
 import {randomUUID} from "node:crypto";
 import {expect,test,vi} from "vitest";
 import {emptySearch,type ToolCall} from "@/domain/assistant";
+import {packet,privateText} from "@/domain/guide-semantics";
 import {browserConfiguration,browserOrigin,configuration,microInr,mini,schedule,validatePolicy} from "@/services/assistant/campaign";
 import {responsesAdapter} from "@/services/assistant/responses";
 import {clarify,type Input} from "@/services/assistant/provider";
@@ -14,6 +15,22 @@ const idle={intent:null};
 const signal=new AbortController().signal;
 const request=(fetcher:typeof fetch,input:Input=idle,abort=signal)=>
   responsesAdapter(permit,"unit-placeholder",fetcher).request(input,abort,async()=>{},()=>{});
+
+test("Q2 no message dispatch or counting before distinct processing approval",async()=>{
+  const blocked=vi.fn(async()=>Response.error());
+  const semantic=packet("Could you recommend something for lectures?",{search:emptySearch,refs:[]})!;
+  expect(semantic.message).toContain("lectures");
+  vi.stubEnv("GUIDE_MESSAGE_APPROVAL",undefined);
+  try {
+    await expect(request(blocked,{intent:null,semantic})).rejects.toMatchObject({code:"UNAVAILABLE"});
+    await expect(responsesAdapter(permit,"offline",blocked).request({intent:null,
+      semantic:{...semantic,message:"my address is private"}},signal,async()=>{},()=>{})).rejects.toMatchObject({code:"UNAVAILABLE"});
+    expect(blocked).not.toHaveBeenCalled();
+    expect(packet("recommend a keyboard",{search:{...emptySearch,keywords:["demo@example.invalid"]},refs:[]})).toBeUndefined();
+    for (const message of ["authorization: bearer test","api_key=example","otp 4522","sk-proj-synthetic","x".repeat(501)])
+      expect(privateText(message)).toBe(true);
+  } finally {vi.unstubAllEnvs();}
+});
 
 test("Q1 Q8 release target requires TLS, separate endpoints and exact production environment",()=>{
   const direct="postgresql://test:fixture@ep-example.ap-south-1.aws.neon.tech/shopping_release?sslmode=verify-full";

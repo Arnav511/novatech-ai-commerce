@@ -2,14 +2,16 @@ import type {Page} from "@playwright/test";
 import type {GuideResult} from "@/domain/assistant";
 import type {CartView} from "@/domain/cart";
 import {expectations,product} from "./contract";
+import {semanticDigest} from "@/services/assistant/semantic-digest";
+import {examples,journey} from "./diagnostics";
 import {development} from "./development";
 
 // Closed list of synthetic scripts. No simulator, holdout or external text input.
-export const pilots=["R01","C01","C04"] as const;
+export const pilots=["R01","C01","C04","N01"] as const;
 export type Pilot=typeof pilots[number];
-export const plan=(id:Pilot)=>expectations(development.find(s=>s.id===id)!);
+export const plan=(id:Pilot)=>expectations(id==="N01"?journey:development.find(s=>s.id===id)!);
 export const ceiling=(id:Pilot)=>plan(id).filter(e=>e.event==="say").length*2*630000;
-export type Metric={turn:number;ms:number;kind:string;skus:string[];revision:string;subtotal:string};
+export type Metric={interpretation?:"passed"|"failed"|"untested";turn:number;ms:number;kind:string;skus:string[];revision:string;subtotal:string};
 export function requireSafe(ok:unknown):asserts ok {
   if (!ok) throw Error("Stop and reconcile pilot");
 }
@@ -17,6 +19,7 @@ export function requireSafe(ok:unknown):asserts ok {
 // Drive only a fresh browser context where the operator personally accepted
 // processing and redeemed the one-time invitation. No API tokens or proofs on disk.
 export async function pilot(page:Page,id:Pilot,options:{
+  interpretation?:(turn:number,status:NonNullable<Metric["interpretation"]>)=>void;
   mode:"mock"|"live";beforeMessage:()=>Promise<void>;record:(metric:Metric)=>Promise<void>;
 }) {
   const live=options.mode==="live";
@@ -56,10 +59,14 @@ export async function pilot(page:Page,id:Pilot,options:{
     }
     const result=await response;
     requireSafe(result.ok());
-    const a:GuideResult=await result.json();
+    const a:GuideResult & {semanticDigest?:string}=await result.json();
+    const label=id==="N01"?examples[index]?.[1]:undefined;
+    const interpretation=!label?undefined:!a.semanticDigest?"untested":
+      a.semanticDigest===semanticDigest(label)?"passed":"failed";
+    if (interpretation) options.interpretation?.(index+1,interpretation);
     const cart=await read(),ids=a.products.map(v=>v.sku);
     const money=(x:string)=>Number(x.replace(".",""));
-    const expectedKind=({added:"added",quantity:"clarify",cart:"cart",review:"proposal"} as Record<string,string>)[e.state]??"matches";
+    const expectedKind=({added:"added",quantity:"clarify",clarify:"clarify",cart:"cart",review:"proposal"} as Record<string,string>)[e.state]??"matches";
     requireSafe(a.simulated===!live && a.kind===expectedKind && !!a.mutation===e.write && !!a.proposal===e.proposal);
     requireSafe(cart.lines.length===Object.keys(e.cart).length && cart.lines.every(l=>l.included &&
       e.cart[l.sku]===l.quantity && l.unitPrice===product(l.sku).price) &&
@@ -70,8 +77,10 @@ export async function pilot(page:Page,id:Pilot,options:{
       if (e.sku) requireSafe(a.resultPosition===e.order.indexOf(e.sku)+1);
     }
     if (e.state==="quantity") requireSafe(/how many|quantity/i.test(a.text) && a.text.includes(product(e.sku!).name));
-    if (a.kind==="cart") requireSafe(cart.lines.every(l=>a.text.includes(l.sku+" × "+l.quantity)) &&
-      a.text.replaceAll(",","").includes(cart.subtotal));
+    if (a.kind==="cart") requireSafe(cart.lines.length?cart.lines.every(l=>a.text.includes(l.sku+" × "+l.quantity)) &&
+      a.text.replaceAll(",","").includes(cart.subtotal):/empty/i.test(a.text));
+    if (id==="N01" && e.state==="answer") requireSafe(a.text.includes("linear"));
+    if (id==="N01" && e.state==="clarify") requireSafe(!a.products.length && !a.summary?.results.length);
     if (a.proposal) {
       const p=a.proposal,v=product(e.sku!);
       requireSafe(p.sku===v.sku && p.name===v.name && p.option===v.colour && p.quantity===e.quantity &&
@@ -83,7 +92,7 @@ export async function pilot(page:Page,id:Pilot,options:{
       requireSafe(content.includes(p.sku) && content.includes(p.unitPrice));
       review=true;
     }
-    await options.record({turn:++index,ms:Math.round(performance.now()-start),kind:a.kind,skus:ids,
+    await options.record({interpretation,turn:++index,ms:Math.round(performance.now()-start),kind:a.kind,skus:ids,
       revision:cart.revision,subtotal:cart.subtotal});
   }
 }

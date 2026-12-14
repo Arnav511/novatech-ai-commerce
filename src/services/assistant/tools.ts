@@ -52,16 +52,16 @@ export function describe(s:Search) {
     ...s.conditions.filter(c=>c.strength==="required").map(label)].filter(Boolean).join(" · ");
 }
 export function summarize(context:import("@/domain/assistant").Context) {
-  return {filters:describe(context.search),results:(context.terms??[]).map(t=>({name:t.name??t.sku,option:t.option,selected:t.sku===context.focus}))};
+  return {filters:(context.unresolved?"Change unresolved · previous results paused. ":"")+describe(context.search),results:(context.terms??[]).map(t=>({name:t.name??t.sku,option:t.option,selected:t.sku===context.focus}))};
 }
 function label(c:Condition) {
   const symbol={exclude:"excluding",in:"",eq:"",lt:"<",lte:"≤",gt:">",gte:"≥"}[c.operator];
   const name=labels[c.code]??c.code;
-  if (rules[c.code].kind==="boolean") return (c.operator==="exclude"?"without ":"with ")+name.toLowerCase();
+  if (rules[c.code].kind==="boolean") return ((c.operator==="exclude")!==(c.values[0]==="false")?"without ":"with ")+name.toLowerCase();
   return [name,symbol,c.values.join(" or ")].filter(Boolean).join(" ");
 }
 
-export async function eligible(db:Database,input:Search,sku?:string) {
+export async function eligible(db:Database,input:Search,sku?:string,limit:number=limits.candidates) {
   const search=searchSchema.parse(input);
   search.conditions.forEach(validate);
   const minPaise=search.min?money(search.min)+(search.minInclusive?0n:1n):0n;
@@ -92,7 +92,7 @@ export async function eligible(db:Database,input:Search,sku?:string) {
   }
   const sorted=options.sort((a,b)=>a.unmet.length-b.unmet.length || Number(money(a.price)-money(b.price)));
   const products=sku?sorted.filter(v=>v.sku===sku):
-    sorted.filter((v,i)=>sorted.findIndex(p=>p.id===v.id)===i).slice(0,limits.candidates);
+    sorted.filter((v,i)=>sorted.findIndex(p=>p.id===v.id)===i).slice(0,limit);
   const alternatives=sorted.filter(v=>products.some(p=>p.id===v.id && p.sku!==v.sku));
   return {products,alternatives};
 }
