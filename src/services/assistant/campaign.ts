@@ -16,7 +16,7 @@ export const schedule = {
 } as const;
 const positive = z.string().regex(/^[1-9]\d{0,7}$/).transform(Number);
 const settings = z.object({
-  AI_ENABLED:z.literal("true"), ASSISTANT_MODE:z.literal("evaluation"),
+  AI_ENABLED:z.literal("true"), ASSISTANT_MODE:z.enum(["evaluation","browser"]),
   AI_MODEL:z.literal(mini), AI_RATE_VERSION:z.literal(schedule.version),
   AI_LEDGER_ID:z.uuid(), AI_INR_PAISE_PER_USD:positive, AI_FUNDED_PAISE:positive,
   AI_COUNT_VERIFIED_FREE:z.literal("true"), AI_PRIVACY_APPROVED:z.literal("true"),
@@ -24,15 +24,28 @@ const settings = z.object({
 });
 export type Policy = {ledger:string; fx:number; funded:number; version:string; model:typeof mini};
 export type Permit = Policy & {activation:string};
-export const closed = () => new GuideError("DISABLED",503,"Evaluation disabled. Check campaign settings and ledger.");
+export const closed = () => new GuideError("DISABLED",503,"Guide disabled. Continue with Explore or your cart.");
 export function configuration(env:NodeJS.ProcessEnv=process.env) {
+  return parseConfiguration(env,"evaluation");
+}
+function parseConfiguration(env:NodeJS.ProcessEnv,mode:"evaluation"|"browser") {
   const parsed=settings.safeParse(env);
-  if (!parsed.success || env.CI || env.VERCEL || env.PW_CART_TEST || env.NODE_ENV==="production") throw closed();
+  if (!parsed.success || parsed.data.ASSISTANT_MODE!==mode || env.CI || env.VERCEL || env.PW_CART_TEST || env.NODE_ENV==="production") throw closed();
   const p=parsed.data;
   return {key:p.OPENAI_API_KEY, policy:{
     ledger:p.AI_LEDGER_ID, fx:p.AI_INR_PAISE_PER_USD, funded:p.AI_FUNDED_PAISE,
     version:p.AI_RATE_VERSION, model:p.AI_MODEL,
   }};
+}
+// Browser and evaluation launchers are mutually exclusive. Only a child of the
+// local operator command receives a current activation and invitation binding.
+export const browserOrigin="http://127.0.0.1:3213";
+export function browserConfiguration(env:NodeJS.ProcessEnv=process.env) {
+  if (env.ASSISTANT_MODE!=="browser" || env.CART_ORIGIN!==browserOrigin ||
+      env.NODE_ENV!=="development" || env.Q4_PRODUCTS || env.PW_RELEASE) throw closed();
+  const config=parseConfiguration(env,"browser");
+  if (config.policy.fx!==12000 || config.policy.funded>50000) throw closed();
+  return config;
 }
 export function validatePolicy(p:Policy, now:number) {
   if (p.version!==schedule.version || p.model!==mini || !Number.isSafeInteger(now) ||
@@ -67,4 +80,8 @@ export async function guard(tx:Tx,p:Permit,now:number) {
   validatePolicy(p,now);
   const [row]=await tx.select().from(campaign).where(eq(campaign.ledgerId,p.ledger)).for("update");
   if (row?.activation!==p.activation || !p.activation) throw closed();
+  // An unpriced generation must also stop an already-running browser server.
+  const [unknown]=await tx.select({id:usage.id}).from(usage)
+    .where(and(eq(usage.simulated,false),eq(usage.status,"uncertain"))).limit(1);
+  if (unknown) throw closed();
 }

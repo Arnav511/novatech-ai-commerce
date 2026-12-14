@@ -36,7 +36,9 @@ async function allocate(tx:Tx,now:number,rules:Rule[],amount:bigint,hold:boolean
     const [row]=await tx.insert(buckets).values({scope,subjectDigest,windowStart,windowEnd,limitUnits})
       .onConflictDoUpdate({target:[buckets.scope,buckets.subjectDigest,buckets.windowStart],
         set:{limitUnits:sql`${buckets.limitUnits}`}}).returning();
-    const cap=scope==="paid-lifetime" && funded!==undefined && funded<limitUnits ? funded : limitUnits;
+    // M8.2D sublimit on the existing development bucket, across all launches.
+    const cap=scope==="paid-development" ? 10n*million :
+      scope==="paid-lifetime" && funded!==undefined && funded<limitUnits ? funded : limitUnits;
     if (row.limitUnits!==limitUnits || row.usedUnits+row.heldUnits+amount>cap) throw exhausted();
     await tx.update(buckets).set(hold ? {heldUnits:row.heldUnits+amount} : {usedUnits:row.usedUnits+amount})
       .where(eq(buckets.id,row.id));

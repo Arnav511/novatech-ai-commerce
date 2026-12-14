@@ -165,5 +165,5 @@ export async function decide(db:Database,auth:Auth,id:string,key:string,request:
     }
   });
   if (outcome instanceof GuideError) throw outcome;
-  return outcome;
+  return {...outcome,simulated:!auth.browser};
 }

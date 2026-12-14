@@ -1,4 +1,5 @@
 import "server-only";
+import {browserConfiguration} from "@/services/assistant/campaign";
 import { Pool } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 
@@ -63,6 +64,11 @@ export function releaseConnection(kind:"application"|"maintenance") {
 let shared: ReturnType<typeof connect> | undefined;
 export function database() {
   if (process.env.VERCEL) return shared ??= releaseConnection("application");
+  if (process.env.ASSISTANT_MODE==="browser") {
+    browserConfiguration();
+    if (!process.env.GUIDE_ACTIVATION || !process.env.GUIDE_INVITE_ID) throw new Error("Missing local launch");
+    return shared ??= connect("evaluation");
+  }
   return shared ??= connect(process.env.Q4_PRODUCTS ? "benchmark" : process.env.PW_CART_TEST==="1" ? "browser" : "dev");
 }
 export type Database = ReturnType<typeof connect>;

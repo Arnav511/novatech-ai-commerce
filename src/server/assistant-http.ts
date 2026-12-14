@@ -13,6 +13,7 @@ import {unavailable} from "@/services/assistant/provider";
 import {CartError} from "@/services/cart";
 import {cookieName,trustedOrigin,validToken,verifyCsrf} from "./security/guest";
 import {readJson} from "./cart-http";
+import {browserGuide} from "./guide-browser";
 import {simulationEnabled} from "./config";
 import {database} from "./db/connection";
 
@@ -29,13 +30,15 @@ type Action="status"|"redeem"|"end"|"reset"|"turn"|"decision"|"recovery";
 export async function assistantRequest(req:NextRequest,action:Action,id?:string) {
   try {
     if (req.nextUrl.search) throw new GuideError("QUERY",400,"Use the Guide panel.");
-    if (!simulationEnabled()) {
+    const browser=await browserGuide(req.headers);
+    if (!browser && !simulationEnabled()) {
       if (action==="status") return ok({enabled:false});
       throw unavailable();
     }
     const db=database();
     const guest=req.cookies.get(cookieName)?.value??"";
-    const auth={guest,session:req.cookies.get(cookie)?.value??""};
+    const mode=browser?.mode??"simulation";
+    const auth={guest,browser:browser?.grant,session:req.cookies.get(cookie)?.value??""};
     if (action!=="status" && (!trustedOrigin(req.headers) || !validToken(guest) ||
         !verifyCsrf(guest,req.headers.get("x-cart-csrf")??""))) {
       throw new GuideError("ORIGIN",403,"Reopen the Guide in the original tab.");
@@ -46,17 +49,18 @@ export async function assistantRequest(req:NextRequest,action:Action,id?:string)
         const status=await db.transaction(async tx=>{
           const access=await active(tx,auth);
           const prior=await latest(tx,access.id,access.now);
-          return {enabled:true,expiresAt:access.expiresAt,priorTurnId:prior?.id??null,contextUntil:prior?.expiresAt,
+          return {enabled:true,mode,expiresAt:access.expiresAt,priorTurnId:prior?.id??null,contextUntil:prior?.expiresAt,
             summary:prior?summarize(contextSchema.parse(prior.context)):undefined};
         });
         return ok(status);
       } catch(error) {
         if (!(error instanceof GuideError && error.status===401)) throw error;
       }
-      if (action==="status") return ok({enabled:true});
-      const {code}=z.strictObject({code:z.string().max(128)}).parse(await readJson(req));
-      const access=await redeem(db,guest,code,network);
-      return setCookie(ok({enabled:true,expiresAt:access.expiresAt,priorTurnId:null}),access.session,access.expiresAt);
+      if (action==="status") return ok({enabled:true,mode});
+      const {code}=z.strictObject({code:z.string().max(128),
+        ...(browser?{consent:z.literal(true)}:{})}).parse(await readJson(req));
+      const access=await redeem(db,guest,code,network,browser?.grant);
+      return setCookie(ok({enabled:true,mode,expiresAt:access.expiresAt,priorTurnId:null}),access.session,access.expiresAt);
     }
     const body=await readJson(req);
     if (action==="recovery") {
@@ -65,9 +69,9 @@ export async function assistantRequest(req:NextRequest,action:Action,id?:string)
     }
     if (action==="turn" || action==="decision") {
       const key=z.uuid().parse(req.headers.get("idempotency-key"));
-      const result=action==="turn"?await guideTurn(db,auth,key,turnBody.parse(body)):
+      const result=action==="turn"?await guideTurn(db,auth,key,turnBody.parse(body),browser?.provider,network):
         await decide(db,auth,z.uuid().parse(id),key,decisionBody.parse(body));
-      const response=ok(result);
+      const response=ok({...result,simulated:mode!=="live"});
       if (result.mutation) response.cookies.set(cookieName,guest,{path:"/",httpOnly:true,secure,sameSite:"lax",
         expires:new Date(result.mutation.cart.expiresAt)});
       return response;
@@ -83,6 +87,7 @@ export async function assistantRequest(req:NextRequest,action:Action,id?:string)
     const problem=error instanceof GuideError ? error :
       error instanceof CartError?new GuideError(error.code,error.status,error.message):
       error instanceof z.ZodError ?new GuideError("INVALID",422,"Check your invitation or message and try again."):unavailable();
+    if (action==="status" && problem.code==="DISABLED") return ok({enabled:false});
     const requestId=randomUUID();
     if (problem.status>=500) console.warn("guide",requestId,problem.code);
     return NextResponse.json({requestId,code:problem.code,message:problem.message},{status:problem.status,headers});

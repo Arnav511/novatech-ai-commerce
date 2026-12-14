@@ -1,5 +1,9 @@
 # Owner direction · 10 December 2026
 
+## M8.2D · Local Guide access, 14 December
+
+Q1–Q3, A1–A4. The existing panel labels live OpenAI, local simulation, offline HTTP preview and disabled access separately. The restricted path presents an unchecked consent control before invitation redemption. Explain counting and generation, limited shopping data sent, retention, context reset and the option to shop manually. An offline preview simulates this choice without transmitting data. Keep the existing product inspection, confirmation, recovery and manual drawer interactions. Hosted disclosure and access remain pending.
+
 ## M8.1 · Release preparation, 13 December
 
 Q4 keeps the original artwork and layout. Next serves a mobile-sized derivative of the same planetary background and streams the listing under its existing heading and filter controls. Assistive technology receives a loading status until results arrive.

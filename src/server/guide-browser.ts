@@ -1,0 +1,27 @@
+import "server-only";
+import {z} from "zod";
+import {browserConfiguration,closed,guard,mini,schedule} from "@/services/assistant/campaign";
+import {responsesAdapter} from "@/services/assistant/responses";
+import {clock} from "@/services/assistant/meter";
+import {database} from "./db/connection";
+
+// Test transport is supplied by the offline Playwright server process only.
+// Never substitute global fetch when the test preload is absent.
+export async function browserGuide(headers:Headers) {
+  const env=process.env;
+  const mock=env.ASSISTANT_MODE==="mock-http";
+  if (!mock && env.ASSISTANT_MODE!=="browser") return;
+  if (env.VERCEL || !env.CART_ORIGIN || headers.get("host")!==new URL(env.CART_ORIGIN).host) throw closed();
+  const activation=z.uuid().parse(env.GUIDE_ACTIVATION);
+  const inviteId=z.uuid().parse(env.GUIDE_INVITE_ID);
+  if (mock && (env.PW_CART_TEST!=="1" || env.PW_RELEASE!=="1" || env.AI_ENABLED!=="false" ||
+      env.CART_ORIGIN!=="http://127.0.0.1:3210" || env.OPENAI_API_KEY)) throw closed();
+  const transport=mock?(globalThis as {guideFixture?:typeof fetch}).guideFixture:fetch;
+  if (!transport) throw closed();
+  const {key,policy}=mock?{key:"offline-only",policy:{
+    ledger:z.uuid().parse(env.GUIDE_TEST_LEDGER),fx:12000,funded:50000,model:mini,version:schedule.version,
+  } as const}:browserConfiguration(env);
+  const permit={...policy,activation};
+  await database().transaction(async tx=>guard(tx,permit,await clock(tx)));
+  return {grant:{permit,inviteId},provider:responsesAdapter(permit,key,transport),mode:mock?"mock" as const:"live" as const};
+}

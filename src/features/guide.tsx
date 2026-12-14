@@ -12,7 +12,7 @@ import type {CartView} from "@/domain/cart";
 const money=(value:string)=>formatPrice(BigInt(value.replace(".","")));
 type Attempt={message:string;path:string;key:string;body:object};
 type Receipt={operationKey:string;text:string;cart:CartView};
-type Access={enabled:boolean;expiresAt?:string;priorTurnId?:string|null;contextUntil?:string;summary?:GuideResult["summary"]};
+type Access={enabled:boolean;mode?:"simulation"|"live"|"mock";expiresAt?:string;priorTurnId?:string|null;contextUntil?:string;summary?:GuideResult["summary"]};
 type Exchange={message:string;answer?:GuideResult};
 class Failure extends Error {
   constructor(message:string,public status:number) {super(message);}
@@ -57,6 +57,8 @@ export function Guide({close}:{close:()=>void}) {
   const [pending,setPending]=useState("Checking access…");
   const [error,setError]=useState("");
   const live=!!access?.expiresAt;
+  const external=access?.mode==="live" || access?.mode==="mock";
+  const [consent,setConsent]=useState(false);
   useEffect(()=>{
     const panel=dialog.current!;
     panel.showModal();
@@ -119,7 +121,8 @@ export function Guide({close}:{close:()=>void}) {
         setRecovery(undefined);
         setHistory([]);
         setRetry(undefined);
-        setAccess(action==="end"?{enabled:true}:{enabled:true,expiresAt:access?.expiresAt});
+        setConsent(false);
+        setAccess({enabled:true,mode:access?.mode,expiresAt:action==="end"?undefined:access?.expiresAt});
       } else if (action==="retry" && recovery) {
         const receipt=await request<Receipt>("recovery","POST",csrf.current,{operationKey:recovery},recovery);
         if (!receipt || receipt.operationKey!==recovery) throw new Error();
@@ -131,7 +134,7 @@ export function Guide({close}:{close:()=>void}) {
         const session=await bootstrap();
         csrf.current=session.csrf;
         syncGuide(session);
-        setAccess(await request<Access>("session","POST",csrf.current,{code:message}));
+        setAccess(await request<Access>("session","POST",csrf.current,external?{code:message,consent}:{code:message}));
       } else {
         if (action==="retry") attempt=retry;
         else if (action==="submit") {
@@ -166,7 +169,8 @@ export function Guide({close}:{close:()=>void}) {
       if (e instanceof Failure && e.status===401) {
         forget(recovery);
         setRecovery(undefined);
-        setAccess({enabled:true});
+        setConsent(false);
+        setAccess({enabled:true,mode:access?.mode});
         setHistory([]);
       } else if (proposal && attempt?.path.startsWith("actions/")) {
         setHistory(history.slice(0,-1));
@@ -184,13 +188,13 @@ export function Guide({close}:{close:()=>void}) {
       <button aria-label="Close Guide" onClick={()=>dialog.current?.close()}><X/></button>
     </div>
     {access?.enabled && <div className="guide-mode">
-      <span>Local simulation</span>
+      <span>{access.mode==="live"?"Live · OpenAI":access.mode==="mock"?"Mock · offline":"Local simulation"}</span>
       {live && <><button disabled={!!pending} onClick={()=>act("reset")}><RotateCcw size={15}/>Reset</button>
         <button disabled={!!pending} onClick={()=>act("end")}>End session</button></>}
     </div>}
     <div className="guide-feed" ref={feed}>
       {access && !live && <div><h3>Invitation required</h3>
-        <p>{access.enabled?"Enter your one-time code for up to eight hours of access.":"Guide is currently disabled."} Explore and your cart are always available.</p></div>}
+        <p>{access.enabled?external?"Enter your private one-time code.":"Enter your one-time code for up to eight hours of access.":"Guide is currently disabled."} Explore and your cart are always available.</p></div>}
       {live && !history.length && <div><h3>{access?.priorTurnId?"Continue your search":"What are you looking for?"}</h3>
         <p>{access?.priorTurnId?"Your previous filters are still active. Reset to start fresh.":"Try “keyboards under ₹4,000”, then “wireless only”. You can also ask to see your cart."}</p></div>}
       {live && access?.summary && (access.summary.filters || access.summary.results.length>0) &&
@@ -222,12 +226,16 @@ export function Guide({close}:{close:()=>void}) {
     {(retry || recovery) && <button className="guide-retry" disabled={blocked} onClick={()=>act("retry")}>Check original request</button>}
     <div role="status" className="guide-status">{pending || error || history.at(-1)?.answer?.text && <span className="sr-only">{history.at(-1)?.answer?.text}</span>}</div>
     {access?.enabled && <>
-      <p className="guide-note">Simulated locally. No external AI processing. Avoid personal information. Filters expire after 30 minutes.</p>
+      {external && !live && <label className="guide-consent">
+        <input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)}/>
+        <span>{access.mode==="mock"?"Offline preview · ":""}I agree to external processing by OpenAI for this session. Filters, product codes, quantities and limited tool results may be sent for counting and generation. Abuse monitoring logs may be retained for up to 30 days or longer for safety or legal reasons. Reset clears my shopping context.</span>
+      </label>}
+      <p className="guide-note">{access.mode==="live"?"Live sessions last up to one hour.":"Simulated locally. No external AI processing."} Avoid personal information. Filters expire after 30 minutes.</p>
       {!reviewing && !retry && !recovery && <form onSubmit={e=>{e.preventDefault();void act("submit");}}>
         <input key={String(live)} ref={input} aria-label={live?"Message Guide":"Invitation code"}
           type={live?"text":"password"} autoComplete="off" required maxLength={live?1000:43}
           placeholder={live?"Describe what you need…":"One-time invitation code"} readOnly={!!pending}/>
-        <button disabled={blocked} aria-label={live?"Send message":"Redeem invitation"}><ArrowUp/></button>
+        <button disabled={blocked || (external && !live && !consent)} aria-label={live?"Send message":"Redeem invitation"}><ArrowUp/></button>
       </form>}
     </>}
   </dialog>;

@@ -1,7 +1,7 @@
 import {randomUUID} from "node:crypto";
 import {expect,test,vi} from "vitest";
 import {emptySearch,type ToolCall} from "@/domain/assistant";
-import {configuration,microInr,mini,schedule,validatePolicy} from "@/services/assistant/campaign";
+import {browserConfiguration,browserOrigin,configuration,microInr,mini,schedule,validatePolicy} from "@/services/assistant/campaign";
 import {responsesAdapter} from "@/services/assistant/responses";
 import {clarify,type Input} from "@/services/assistant/provider";
 import {localTarget,neonTarget} from "@/server/db/connection";
@@ -43,6 +43,19 @@ test("P3 Q5 standard pricing, cached usage, no implicit rate or funding and no p
   for (const change of [{AI_MODEL:"gpt-5.4-mini"},{AI_RATE_VERSION:""},{AI_ENABLED:"false"},{CI:"true"},
     {AI_FUNDED_PAISE:""},{AI_INR_PAISE_PER_USD:undefined},{AI_PRIVACY_APPROVED:"false"},{AI_COUNT_VERIFIED_FREE:"false"}])
     expect(()=>configuration({...env,...change})).toThrow();
+});
+
+test("M8.2D only the dedicated local browser environment accepts the pinned settings",()=>{
+  const env={NODE_ENV:"development",AI_ENABLED:"true",ASSISTANT_MODE:"browser",CART_ORIGIN:browserOrigin,
+    AI_LEDGER_ID:permit.ledger,AI_MODEL:mini,AI_RATE_VERSION:schedule.version,AI_INR_PAISE_PER_USD:"12000",
+    AI_FUNDED_PAISE:"50000",OPENAI_API_KEY:"offline-placeholder-only",AI_COUNT_VERIFIED_FREE:"true",
+    AI_PRIVACY_APPROVED:"true"} as const;
+  expect(browserConfiguration(env).policy.funded).toBe(50000);
+  expect(()=>configuration(env)).toThrow();
+  for (const change of [{CI:"true"},{VERCEL:"1"},{NODE_ENV:"production" as const},{AI_ENABLED:"false"},
+    {ASSISTANT_MODE:"evaluation"},{CART_ORIGIN:"http://localhost:3213"},{AI_PRIVACY_APPROVED:"false"},
+    {PW_CART_TEST:"1"},{AI_FUNDED_PAISE:"50001"},{AI_INR_PAISE_PER_USD:"100"},{OPENAI_API_KEY:""}])
+    expect(()=>browserConfiguration({...env,...change})).toThrow();
 });
 
 test("Q4 benchmark selector never accepts a development target, other sizes or remote origin",()=>{

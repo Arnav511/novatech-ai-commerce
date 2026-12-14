@@ -76,7 +76,7 @@ async function dispatch(db:Database,auth:Auth,id:string,provider:Adapter,input:I
   let sent=!live;
   const check=()=>db.transaction(async tx=>{
     const access=await verify(tx,auth,id);
-    if (!live || access.role!=="owner") throw closed();
+    if (!live || access.role!==(auth.browser?"tester":"owner")) throw closed();
     await guard(tx,live.permit,access.now);
   });
   const abort=()=>rejectTimeout(timeout());
@@ -126,19 +126,21 @@ export async function guideTurn(db:Database,auth:Auth,key:string,request:TurnBod
   provider:Adapter=fakeProvider(),network="local"):Promise<GuideResult> {
   const body=turnBody.parse(request);
   const deadline=AbortSignal.timeout(12000);
-  const evaluation=typeof provider!=="function";
+  const paid=typeof provider!=="function";
+  if (auth.browser && (!paid || provider.permit!==auth.browser.permit)) throw closed();
+  const evaluation=paid && !auth.browser;
   const admission=await start(db,auth,z.uuid().parse(key),body,network,evaluation);
-  if (admission.recovered) return admission.recovered;
+  if (admission.recovered) return {...admission.recovered,simulated:!paid};
   const {row,replay,context}=admission;
   try {
     const action=recognize(body.message,context?.refs??[],context?.terms);
     if (evaluation && action) throw closed(); // Q6 is read-only even for a direct shopper command.
     if (action && !replay) {
       const previous=context??{search:emptySearch,refs:[]};
-      if (action.direct) return await issue(db,auth,row,body,previous,admission.revision);
+      if (action.direct) return {...await issue(db,auth,row,body,previous,admission.revision),simulated:!paid};
       const proposal=await run(db,auth,row.id,provider,previous.search,{name:"propose_add",args:action.args},deadline);
       if (!proposal.terms) throw invalid();
-      return await issue(db,auth,row,body,previous,admission.revision,proposal.terms);
+      return {...await issue(db,auth,row,body,previous,admission.revision,proposal.terms),simulated:!paid};
     }
     const {search,call}=replay
       ? {search:context.search,call:z.object({call:toolCall.nullable()}).parse(row.result).call}
@@ -159,7 +161,7 @@ export async function guideTurn(db:Database,auth:Auth,key:string,request:TurnBod
         await tx.update(turns).set({state:"done",result:{decision,call},context:{search,refs,terms}}).where(eq(turns.id,row.id));
       }
     });
-    return {turnId:row.id,kind:decision.kind,products:current.products,text:current.text,simulated:!evaluation,
+    return {turnId:row.id,kind:decision.kind,products:current.products,text:current.text,simulated:!paid,
       expiresAt:row.expiresAt.toISOString(),summary:summarize({search,refs,terms})};
   } catch (error) {
     if (!replay) await db.update(turns).set({state:"failed"}).where(and(eq(turns.id,row.id),eq(turns.state,"pending")));

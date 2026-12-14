@@ -6,8 +6,10 @@ import {mac,issueToken,validToken} from "@/server/security/guest";
 import type {Database} from "@/server/db/connection";
 import {guests,invites,sessions,turns,authorizations} from "@/server/db/schema";
 import {clock,redemption,type Tx} from "./meter";
+import {guard,type Permit} from "./campaign";
 
-export type Auth={guest:string;session:string};
+export type BrowserGrant={permit:Permit;inviteId:string};
+export type Auth={guest:string;session:string;browser?:BrowserGrant};
 const denied=()=>new GuideError("ACCESS",401,"A valid invitation and the original browser are required.");
 const hour=3600000;
 
@@ -47,11 +49,15 @@ export async function active(tx:Tx,auth:Auth) {
   const now=await clock(tx);
   if (!record || record.session.revokedAt || record.invite.revokedAt || !record.invite.redeemedAt ||
     Math.min(+guest.expiresAt,+record.session.expiresAt,+record.invite.expiresAt)<=now) throw denied();
+  if (auth.browser) {
+    if (record.invite.role!=="tester" || auth.browser.inviteId!==record.invite.id) throw denied();
+    await guard(tx,auth.browser.permit,now);
+  }
   return {id:record.session.id,inviteId:record.invite.id,role:roles.parse(record.invite.role),
     expiresAt:record.session.expiresAt,now};
 }
 
-export async function redeem(db:Database,guestToken:string,code:string,network:string) {
+export async function redeem(db:Database,guestToken:string,code:string,network:string,browser?:BrowserGrant) {
   // Failed attempts must count even when redemption rolls back.
   await db.transaction(async tx=>redemption(tx,await clock(tx),network));
   if (!validToken(code)) throw denied();
@@ -60,6 +66,10 @@ export async function redeem(db:Database,guestToken:string,code:string,network:s
     const [invite]=await tx.select().from(invites).where(eq(invites.codeDigest,mac("invite",code))).for("update");
     const now=await clock(tx);
     if (!invite || invite.revokedAt || invite.redeemedAt || +invite.expiresAt<=now || +guest.expiresAt<=now) throw denied();
+    if (browser) {
+      if (invite.role!=="tester" || invite.id!==browser.inviteId) throw denied();
+      await guard(tx,browser.permit,now);
+    }
     await tx.update(invites).set({redeemedAt:new Date(now)}).where(eq(invites.id,invite.id));
     const expiresAt=new Date(Math.min(now+8*hour,+invite.expiresAt,+guest.expiresAt));
     const session=issueToken();

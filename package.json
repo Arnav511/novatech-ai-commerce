@@ -7,6 +7,7 @@
   },
   "scripts": {
     "dev": "next dev",
+    "guide:browser": "node --env-file-if-exists=.env.local --conditions=react-server --import tsx scripts/guide-browser.ts",
     "assistant": "node --env-file-if-exists=.env.local --conditions=react-server --import tsx scripts/assistant.ts",
     "build": "next build",
     "start": "next start",
