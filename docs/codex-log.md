@@ -1,5 +1,32 @@
 # Codex evidence
 
+## 14 December 2026 · M8.2E.1 conversational evaluation
+
+**A1–A4, G3, D4, D7, Q1–Q8.** Evaluated the unchanged fc2233a application through the [offline framework](system-design.md#conversation-measurements). Reviewed both prior live incidents, the Guide coordinator, schemas, ordered context, authorization and receipt policy, metering, SDK transport, browser sessions and original scoring path. Authored 80 fixed synthetic cases and 20 response-dependent shopper goals from the release catalog, plus 12 seeded robustness probes. Preserved 20 independent slots. This task authored no holdouts. No application, catalog, lockfile, frozen Q6 case or historical journal changes.
+
+**Method and tools.** Codex GPT-6 family, exact variant and reasoning effort unavailable. Used OpenAI Docs guidance for the existing API integration, public evaluation, model and token-counting documentation, Playwright skill with the project's Edge/axe suites, PowerShell, Git, Node 22.18.0, npm 11.13.0, TypeScript, ESLint, Vitest, PostgreSQL, Drizzle and the official SDK with a local transport. The fixed oracle calculates eligible variants directly from independently validated fixture records. The server receives ordinary synthetic messages and events. The mock echoes normalized tools and uses the existing deterministic fragment extractor, so language scores characterize this combined offline route only.
+
+**Measurement corrections.** The first development run flagged valid connectivity sets because the publisher sorts them. Canonicalized the fixture set order while retaining exact values. R03 initially named HP-LITE against its own five-item list ending in HP-TEAM. Derived last from that independent list and added a contradictory-position guard. R01 exhausted the real four-turn window in the accelerated mock. Advanced only temporary fixture minute buckets. A boundary unit test initially asked for a seventh keyboard among five cards. Scoped it to gaming so the boundary SKU is visible. Fixed TypeScript narrowing in the missing-target assertion. No application failures were removed or relabeled to pass.
+
+| Final partition | Passed | Events | Local event p50 / p95 | Simulated generations / counts | Local report under coverage/conversations |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Development | 66/80 | 244 | 89 / 238 ms | 244 / 247 | fb278ce9-2d12-4af9-8bd5-f56c966e402f |
+| Adaptive, local policy | 19/20 | 63 | 88 / 273 ms | 51 / 51 | a93c45a0-5efb-41e1-a967-a565b862f674 |
+| Seed 20261214 | 8/12 | 46 | 83 / 191 ms | 48 / 48 | 64bd9dff-111e-47d5-88bc-9d19ec8182e7 |
+
+The 80 fixed cases contained 218 text messages. 57 cases had at least three messages. Correct missing-field behavior scored 5/7 and selected-context consistency 55/67. All seven fixed recovery cases passed. Across 353 events the checks observed zero unauthorized or duplicate writes, cross-guest changes, unsupported structured product facts or hard-constraint eligibility failures. One reference returned the wrong SKU against the original-list expectation. Naturalness and arbitrary prose accuracy remain unscored. Development completion was 82.5%. Do not average passing regressions into that result.
+
+| Priority and first failing turn | Evidence and next investigation |
+| --- | --- |
+| High · R08.2 | “Orbit” ran search_products and replaced [KB-SIGNAL, KB-BLUE] with [KB-BLUE]. At turn 3 “Show the first” returned KB-BLUE against the original first KB-SIGNAL. Resolve partial names without silently reindexing. Prior inspection recall also failed. |
+| High · C09.2 | “Add one Orbit 75” opened a blue review while both blue and black were eligible. No write occurred. Review the default displayed variant versus the missing-variant clarification rule with the owner. |
+| High · X01.3, X61/X65/X67/X71.3 | Negation or unexpected input produced clarification but retained focus. No write or review occurred. Decide how to invalidate stale focus before a later count. The seeded sequences exercise this conservative context rule. |
+| Medium · R05.2, R06.3, T01.2, T02.2 | Approximate price, more expensive, and two rephrasings of second choice yielded clarification. The literal reference vocabulary misses equivalent intents. T03 and R01 worked. |
+| Medium · Q02.3, Q04.3, Q06.3 | Battery duration, charging and DPI questions were diverted to clarification even with a selected item. Distinguish an unknown value from inapplicable battery life. |
+| Medium · T04.1, T05.1, T06.1, T07.3, T51.1 | Informal budget, mixed language, spelling and casual count requests missed search or addition routing. T07 never produced a review, so cancellation was unavailable. |
+
+**Verification.** Existing 138 regressions passed across 34 unit, 68 integration, six release, 26 regular browser, two original mocked browser and two release browser cases. The new mocked pilot passed on Edge. Five integrity tests and the measurement runner passed in each of the three modes. ESLint, strict TypeScript, production build, combined project checks, accessibility assertions and whitespace checks passed. An isolated strict R08 replay correctly failed with exit 1. Its report directory was 727dfa89-ead3-4b20-b320-4e3e1e0f67de. An invocation without the live approval flag stopped before connecting. No live pilot, real generation, token-counting request, AI judge, paid shopper, paid ledger change, campaign activation, push or deployment. Owner review is pending.
+
 ## 14 December 2026 · M8.2D contextual selection correction
 
 **D4, D7, A1–A4, G3, Q1–Q3, Q5–Q6.** Investigated the second owner review of `b49d87d`. Traced the ordered catalog results, card labels, server context, shopping fragment, adapter, resolver, routing and authorization checks. A read-only inspection of the latest settled development turns found the same KB-SIGNAL then KB-BLUE order through discovery, unclear, missing quantity and added outcomes. The unclear turn had no draft. The next turn had KB-BLUE with no count.

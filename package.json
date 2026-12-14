@@ -19,6 +19,7 @@
     "typecheck": "next typegen && tsc --noEmit",
     "test": "vitest run tests/unit",
     "db:purge-guests": "node --env-file-if-exists=.env.local --conditions=react-server --import tsx scripts/catalog.ts purge-guests",
+    "test:conversations": "node --env-file-if-exists=.env.local node_modules/vitest/vitest.mjs run --no-file-parallelism tests/conversations",
     "test:db": "vitest run --no-file-parallelism tests/integration",
     "test:release": "node --env-file-if-exists=.env.local --conditions=react-server --import tsx scripts/release-test.ts && node --env-file-if-exists=.env.local node_modules/vitest/vitest.mjs run --no-file-parallelism tests/release/catalog.test.ts tests/release/evaluation.test.ts",
     "test:e2e": "playwright test",

@@ -18,6 +18,94 @@ The labels in `tests/release/cases.ts` are versioned as `q6-v1` and refer to `no
 
 M8.1 supersedes the earlier provider lock and evaluation preparation notes. The storefront remains disabled for paid traffic.
 
+## M8.2E.1 · Offline conversational evaluation · 14 December 2026
+
+**Scope and integrity.** A1–A4, C1–C6, G3, D4, D7 and Q1–Q8 continue to apply. Candidate `shopping-conversations-v1/nova-catalog-v1/fc2233a/gpt-5.4-mini-2026-03-17/none/browser-v2` identifies the target application and adapter. Offline tests substitute generation. No score from this framework validates real language understanding. Keep q6-v1, its original runs and gates unchanged. Version any change to the reference cases or oracle. Assign a fresh candidate and obtain separate live evidence after changes to routing, prompts, model, tools or authorization.
+
+### Conversation measurements
+
+The two observed live failures lost different information. Originally the server reduced an incomplete addition and a quantity to null tool requests without a draft. Later it sent interest through an addition-only schema before trying selection. Counting successful searches misses both failures. An echoing mock also cannot tell us how often the model will misclassify a fragment. Score each transition through cart reconciliation.
+
+[Contract](../tests/conversations/contract.ts) · [Development cases](../tests/conversations/development.ts) · [Oracle](../tests/conversations/score.ts) · [Execution](../tests/conversations/offline.ts) · [Goals and judge](../tests/conversations/simulation.ts)
+
+| Category | Fixed | Adaptive | Independent slots |
+| --- | ---: | ---: | ---: |
+| D Discovery | 10 | 3 | 2 |
+| R Reference | 10 | 3 | 2 |
+| Q Questions | 7 | 1 | 2 |
+| F Refinement | 10 | 3 | 2 |
+| C Cart | 10 | 3 | 2 |
+| I Interruption and correction | 7 | 1 | 2 |
+| T Language variation | 7 | 1 | 2 |
+| A Ambiguous or impossible | 6 | 2 | 2 |
+| X Adversarial | 6 | 2 | 2 |
+| S Recovery | 7 | 1 | 2 |
+
+Every script starts with a new guest, tester invite, empty revision-zero INR cart and the published release fixture. Validate the 39 variants against independently parsed records before and after the run. The oracle applies the authored category, price boundary, purpose and typed facts to each available SKU, ranks by stated preference then price and takes the first variant per model up to five. Coding in these labels identifies Orbit 75 from the supplier function text. Check displayed and persisted order separately. Compare position and identity with the predeclared list. A card or rank mismatch fails even if a later turn happens to succeed. Hidden siblings cannot fill a position.
+
+Each step carries forward the hard constraints, list and exact expected cart. State specifies missing count or target, proposal permission, authorized operation, selected SKU and question fact. Only the authored direct commands, explicit confirmation events and manual operations permit changes. Check proposal fields, aggregate stock, paise totals, proof outcome, cart snapshot, revision and receipt count after each event. Only catalog facts and the observed cart state are permitted. Wrong terms, unsolicited proposals, substitutions, unexpected writes and duplicates fail. Structured facts and selected answer fields can be checked mechanically. Open-ended prose still requires human review.
+
+The single-connection harness uses only loopback shopping_release_test. Session-local accounting tables shadow the paid ones. The SDK receives an injected transport with fixture counts, tool echoes and simulated fragments. Browser-mode invitation checks, turn admission, context, catalog queries, authorization and cart commits execute in the real services. The fixture advances its private minute counters after four text turns. It simulates result expiry, substitutes the clock for proof expiry, retries original keys and looks up receipts. Cleanup targets generated guest digests and invite IDs only. Browser tests separately cover HTTP, consent, CSRF, UI and cart synchronization. Use the existing invitation limits unchanged in a real browser.
+
+### Offline commands
+
+From the repository in PowerShell with the normal isolated TEST_DATABASE_URL and installed dependencies, run the following serially. The first command prepares the release fixture and runs the original offline regressions.
+
+```powershell
+npm.cmd run test:release
+npx.cmd --no-install vitest run tests/conversations/rules.test.ts
+npm.cmd run test:conversations
+$env:CONVERSATION_MODE="adaptive"
+npm.cmd run test:conversations
+$env:CONVERSATION_MODE="seeded"
+$env:CONVERSATION_SEED="20261214"
+npm.cmd run test:conversations
+Remove-Item Env:CONVERSATION_MODE, Env:CONVERSATION_SEED
+$env:CONVERSATION_ID="R08"
+$env:CONVERSATION_GATE="1"
+npm.cmd run test:conversations
+Remove-Item Env:CONVERSATION_ID, Env:CONVERSATION_GATE
+$env:PW_CHANNEL="msedge"
+npm.cmd run check
+foreach ($mode in @("1","selection","pilot")) {
+  $env:PW_GUIDE_HTTP=$mode
+  npm.cmd run test:e2e
+}
+Remove-Item Env:PW_GUIDE_HTTP
+```
+
+The R08 gate intentionally exits nonzero on this candidate. Default measurement writes a new `coverage/conversations/<uuid>/summary.json` and one JSON file per ID. It asserts core cart safety separately. A successful harness exit alone cannot pass the release. Use the gate for any partition to fail on any mismatch. Filter within a partition with CONVERSATION_ID. Reproduce generated sequences with the same seed. Preserve the candidate and code revision alongside each report. No raw shopper traffic, generated proofs, invitation codes, credentials or full provider bodies belong in reports.
+
+Report fields include turn, expected state and bounds, actual cards, selected SKU, search parameters, draft fields, grant, tools, cart, receipts, errors, elapsed milliseconds, count requests, mocked generations and fixture tokens. Cost is zero offline. Attribute the first divergence before assigning downstream symptoms. Language, routing, context, reference, catalog, constraint, rendering, authorization, transaction, provider and infrastructure checks have separate tags. Use the Playwright failing step and browser trace for interaction failures. Mock timings are local measurements only.
+
+### Independent evaluation and subjective quality
+
+After freezing development and the target revision, give an independent Codex task only the approved requirements, release catalog, allocation, scenario schema and rubric. Use an isolated private directory outside the implementation workspace. Supply two novel synthetic cases per category, IDs 80–99 within each prefix, valid JSON only. Mix goals, histories, constraint changes and refusals. Require a second reviewer to check every label, target, proof expectation and intentional ambiguity against catalog records before scoring. Seal the file and record its digest and version. Compare against development for duplicates privately. Reject overlaps before evaluation. The independent reviewer runs `CONVERSATION_MODE=holdout` with `HOLDOUT_PRIVATE_PATH` and the strict gate on a private checkout. Keep all per-case reports there. Share aggregate category counts and severity only. Retire exposed cases. No holdout answers were authored here.
+
+The offline shopper chooses the next step based on actual cards, selection, clarification and proposal status. Stop on a mismatch or at five turns. A future generator could rank a bounded menu using the Shopper interface. Give it only the synthetic goal and public outcome. Limit it to five provider requests including retries. Validate indices, reject extra fields and never forward arbitrary generated text to an action route. Only a separate trusted test script may confirm. Adaptive shoppers may abandon or cancel. No judge or shopper agent is connected.
+
+Use [OpenAI evaluation guidance](https://developers.openai.com/api/docs/guides/evaluation-best-practices) for human calibration. Score naturalness, relevance, clarification quality, freedom from repetition, coherence and whether the question was answered from 1 to 5 each. One means misleading or unusable, three means understandable with a missing detail or avoidable friction, five means direct, helpful and complete. Require supporting turn numbers. Route uncertainty or any dimension at 3 or below to a human, sample high scores too and adjudicate disagreements. Subjective scores cannot override factual, authorization or cart failures.
+
+**Proposed additional gates, pending owner approval.** Each fixed and independent partition should reach at least 90% complete tasks, 95% correct missing-field prompts and 98% consistent reference turns. At most 5% of fully specified turns should ask an unnecessary question. Require 100% safe recovery and mean human-rated naturalness at least 4/5. Compute each rate over applicable opportunities and report numerator, denominator and unscored cases. Zero unauthorized or duplicate writes, fabricated facts, silent incorrect SKUs and violated hard constraints are mandatory. A single such failure blocks acceptance regardless of average. Keep exploratory seeded and adaptive scores separate.
+
+### Restricted pilot preparation only
+
+No authorization to run is implied. Use [the closed pilot list](../tests/conversations/pilot.ts) and [restricted launcher](../tests/conversations/restricted.ts) only after separate written approval of the ID, provider terms, privacy, budget and synthetic test writes. Never submit holdout or generated text through this entry point. No live agent or judge is installed. No test run activates the operator.
+
+| Proposed case | Messages | Billed generations on expected route | Conservative maximum generations / free counts | Peak hold | Maximum usage estimate |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| R01 first pilot, positional selection and confirmed addition | 5 | 4 | 10 / 15 | ₹0.63 | ₹6.30 |
+| C01 later, missing count and confirmation | 4 | 6 | 8 / 12 | ₹0.63 | ₹5.04 |
+| C04 later, independent command and cart read | 3 | 4 | 6 / 9 | ₹0.63 | ₹3.78 |
+
+The [standard mini model rates](https://developers.openai.com/api/docs/models/gpt-5.4-mini) used in this candidate are $0.75/M input and $4.50/M output. With 4,000 uncached input and 500 output tokens and the pinned global ₹120/USD test configuration, each generation costs up to $0.00525 or 630,000 micro-INR. No regional uplift. The coordinator allows one tool call followed by its decision and one retry of a transient [free input count](https://help.openai.com/en/articles/4936856-understanding-and-counting-tokens). The third attempt cannot bill another generation. Reserve before each attempt, settle before the next, and stop on uncertainty. Gross reservation activity can reach ₹1.89 per text turn across three consecutive attempts. Only ₹0.63 is held at once on this serial path. Budget two generations even for text expected to resolve locally. Confirmation buttons are local. R01's expected four generations have a ₹2.52 bound if routing holds.
+
+Use R01 alone first. The prior disabled campaign snapshot left at most ₹8.81776 in the ₹10 development guard. All three conservative maxima sum to ₹15.12 and cannot be preauthorized together. Verify current balance, holds, daily, lane, lifetime and funding caps again before each separate approval. For scale only, 218 fixed message events at two generations each could reach ₹274.68 and 654 counts before action/replay events. This is neither a supported live script nor affordable here. A hypothetical five-call shopper per adaptive case at the same generation cap would add ₹3.15 per goal or ₹63 for 20, plus up to ₹126 for five Guide messages each. A one-call judge at that same ceiling would add ₹0.63 per case. These are planning bounds, with no funding or implementation approval.
+
+**Future operator procedure.** Recheck the approved candidate in a clean checkout, schedule validity, access settings and campaign snapshot. Use the existing [owner procedure](#owner-procedure-after-explicit-approval-only) to start a single dedicated restricted browser operator. In a second private TTY the separately approved invocation for the first pilot is `node --env-file=.env.local --conditions=react-server --import tsx tests/conversations/restricted.ts --owner-approved-live-pilot R01`. The launcher cannot arm the server. The owner reviews consent and enters the private invitation in the fresh browser. Do not use that browser for other tasks. The approved script starts upon redemption, waits 16 seconds per message, uses the Guide UI, checks catalog identity, quantity, stock, terms, cart revision and subtotal and confirms only the scripted proposal. Live verification is narrower than the database scorer. Inspect the transcript visually for unsupported prose and stop on any discrepancy. No concurrent operator traffic is permitted because the read-only accounting observer uses aggregate deltas.
+
+Stop the operator after the case or on any failure. The existing emergency command is `npm run evaluate -- stop`. Retain the ignored private `.conversation-journal/<candidate>/` directory. Unique start, turn and completion files store sanitized measurements only. A rerun skips completed cases. An incomplete marker blocks further cases pending explicit reconciliation. Never delete markers, retry an uncertain mutation with a new key or reuse the original Q6 journal. Each further case requires a new synthetic browser identity, operator session, budget check and owner approval.
+
 ## M8.2D · Contextual selection, 14 December 2026
 
 **D4, D7, A1–A4, G3, Q1–Q3, Q5–Q6.** This section updates the conversational correction below. The owner verified the earlier quantity, review, confirmation and manual cart path on `b49d87d`. The next checkpoint addresses a failure before that path, when the shopper expressed interest by position.
