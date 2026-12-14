@@ -73,6 +73,87 @@ function confirm(auth:Auth,r:GuideResult,key=randomUUID()) {
 }
 
 const coding="I need a keyboard for coding under 4000";
+const keyboards="keyboards under 4000";
+
+test("A1–A4 preserve numbered choices through interest, questions, changing focus and confirmation",async()=>{
+  const {say,read,requests,auth}=await shopper();
+  const list=await say(keyboards);
+  expect(list.products.map(p=>p.sku)).toEqual(["KB-FULL","KB-BLUE"]);
+  const key=randomUUID();
+  const second=await say("I like the second one",{},key);
+  expect(second).toMatchObject({resultPosition:2,products:[{sku:"KB-BLUE"}]});
+  expect(await say("I like the second one",{},key,list.turnId)).toEqual(second);
+  const named=await say("I like the orbit 75 one");
+  expect(named.summary?.results.map(r=>r.selected)).toEqual([false,true]);
+  expect(requests).toHaveLength(4); // Only discovery went through the mocked adapter.
+  expect((await read()).count).toBe(0);
+  const proposal=await say("1");
+  expect(proposal.proposal).toMatchObject({sku:"KB-BLUE",quantity:1,unitPrice:"3299.50"});
+  expect((await read()).count).toBe(0);
+  const confirmKey=randomUUID();
+  await confirm(auth,proposal,confirmKey);
+  expect((await confirm(auth,proposal,confirmKey)).mutation?.replayed).toBe(true);
+  await expect(confirm(auth,proposal)).rejects.toMatchObject({status:409});
+  expect(await read()).toMatchObject({subtotal:"3299.50",count:1});
+});
+
+test("A1 A2 original order survives questions and changing the selected item",async()=>{
+  const {say,read}=await shopper();
+  await say(keyboards);
+  await say("the last one");
+  const details=await say("Is it wireless?");
+  expect(details.text).toContain("Bluetooth");
+  expect(details.resultPosition).toBe(2);
+  const next=await say("I like the first one");
+  expect(next.products[0].sku).toBe("KB-FULL");
+  expect(next.summary?.results.map(r=>r.selected)).toEqual([true,false]);
+  expect((await read()).count).toBe(0);
+});
+
+test("A3 A4 selection followed by a request for an addition uses the selected SKU and asks for quantity",async()=>{
+  const {say,read}=await shopper();
+  await say(keyboards);
+  await say("number two");
+  expect((await say("Add this to my cart")).text).toContain("How many blue Orbit 75");
+  const next=await say("Two please",{quantity:2});
+  expect(next.proposal).toMatchObject({sku:"KB-BLUE",quantity:2});
+  expect((await read()).count).toBe(0);
+});
+
+test.each(["never mind","the fifth one","show me mice","show me headphones","wireless only"])(
+  "A1 A3 focus cannot carry through %s into a quantity-only review",async change=>{
+    const {say,read}=await shopper();
+    await say(keyboards);
+    await say("the second one");
+    const result=await say(change);
+    if (change==="show me mice") expect(result.products[0].category).toBe("mice");
+    if (change==="show me headphones") expect(result.products[0].category).toBe("headphones");
+    if (change==="wireless only") expect(result.products.map(p=>p.sku)).toEqual(["KB-BLUE"]);
+    expect((await say("1")).proposal).toBeUndefined();
+    expect((await read()).count).toBe(0);
+  });
+
+test("A2 A4 stale results cannot silently change identity",async()=>{
+  const {say,read}=await shopper();
+  await say(keyboards);
+  await pool.query("update variant set revision=revision+1 where sku='KB-BLUE'");
+  const result=await say("I like the second one");
+  expect(result.text).toMatch(/results have changed/);
+  expect((await say("1")).proposal).toBeUndefined();
+  expect((await read()).count).toBe(0);
+});
+
+test("Q1 Q2 isolate selections across guests, sessions and result expiry",async()=>{
+  const {say,auth}=await shopper();
+  await say(keyboards);
+  const focus=await say("I like the second one");
+  for (const other of [await shopper(),await shopper(auth.guest)]) {
+    await expect(other.say("1",{},randomUUID(),focus.turnId)).rejects.toMatchObject({status:409});
+    expect((await other.say("1")).proposal).toBeUndefined();
+  }
+  await pool.query("update turn set context=jsonb_set(context,'{resultsUntil}','1') where id=$1",[focus.turnId]);
+  expect((await say("1")).proposal).toBeUndefined();
+});
 test("A3 A4 owner transcript, minimal wire context, clarification replay and lost confirmation",async()=>{
   const {say,auth,requests,read}=await shopper();
   const first=await say(coding);

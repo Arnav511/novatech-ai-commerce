@@ -4,7 +4,9 @@ import {and,eq,sql} from "drizzle-orm";
 import {z} from "zod";
 import {contextSchema,decisionSchema,GuideError,invalid,limits,stale,timeout,turnBody,toolCall,
   type Candidate,type Context,type GuideResult,type TurnBody,type ToolCall,type Search} from "@/domain/assistant";
-import {askForMissing,cancels,inspectReference,resolveFragment,shoppingFrame,type Frame} from "@/domain/shopping-intent";
+import {formatPrice} from "@/domain/discovery";
+import {isReadOnlyReference} from "@/domain/guide-selection";
+import {askForMissing,cancels,inspectReference,resolveFragment,selectedQuantity,shoppingFrame,type Frame} from "@/domain/shopping-intent";
 import {interpret} from "@/domain/guide-intent";
 import type {Database} from "@/server/db/connection";
 import {turns,authorizations} from "@/server/db/schema";
@@ -16,7 +18,7 @@ import {mac} from "@/server/security/guest";
 import {active,latest,type Auth} from "./access";
 import {reserve,settle,syntheticRates,traffic,type Tx} from "./meter";
 import {clarify,checkSize,fakeProvider,payload,unavailable,type Provider,type Input} from "./provider";
-import {execute,summarize,type Evidence} from "./tools";
+import {discover,execute,summarize,type Evidence} from "./tools";
 
 import {guard,closed} from "./campaign";
 import type {EvaluationProvider} from "./responses";
@@ -45,7 +47,8 @@ async function start(db:Database,auth:Auth,key:string,body:TurnBody,network:stri
     if ((prior?.id??null)!==body.priorTurnId) throw stale();
     const [busy]=await tx.select({id:turns.id}).from(turns).where(and(owner,eq(turns.state,"pending")));
     if (busy) throw new GuideError("BUSY",409,"Another Guide request is in progress. Please wait.");
-    const context=prior?contextSchema.parse(prior.context):undefined;
+    let context=prior?contextSchema.parse(prior.context):undefined;
+    if (context?.resultsUntil && context.resultsUntil<=access.now) context={search:context.search,refs:[]};
     if (evaluation && access.role!=="owner") throw closed();
     // Resuming with a new isolated identity must not grant another minute/day quota.
     await traffic(tx,access.now,evaluation?"owner-evaluation":access.inviteId,access.role,network);
@@ -145,7 +148,7 @@ function conversationalReply(row:Turn,context:Context,reason:z.infer<typeof dial
 }
 
 async function conversation(db:Database,auth:Auth,row:Turn,body:TurnBody,previous:Context,
-  revision:bigint,provider:Adapter,signal:AbortSignal,frame?:Frame) {
+  revision:bigint,provider:Adapter,signal:AbortSignal,frame?:Frame,local?:{target:string;quantity:number|null}) {
   const context={...previous};
   const finish=async(reason:z.infer<typeof dialogue>)=>{
     if (reason!=="missing") delete context.draft;
@@ -156,23 +159,30 @@ async function conversation(db:Database,auth:Auth,row:Turn,body:TurnBody,previou
     });
     return conversationalReply(row,context,reason,typeof provider!=="function");
   };
-  if (!frame) return finish("cancel");
+  if (!frame && !local) {
+    delete context.focus;
+    return finish("cancel");
+  }
   if (previous.draft && previous.draft.until<=Date.now()) return finish("expired");
   if ((previous.draft && previous.draft.cartRevision!==String(revision)) ||
       (body.cartRevision!==undefined && body.cartRevision!==String(revision))) throw stale();
 
   // Same reservation, dispatch gates, exact input counting and deadline as
   // discovery. The extractor has no tools and cannot produce a write command.
-  let reply;
-  for (let i=1;i<=Math.min(limits.calls,1+limits.retries);i++) {
-    reply=await dispatch(db,auth,row.id,provider,{intent:null,frame},i,signal);
-    if (!reply.retryable) break;
+  let fields:ReturnType<typeof resolveFragment>=local;
+  if (frame) {
+    let reply;
+    for (let i=1;i<=Math.min(limits.calls,1+limits.retries);i++) {
+      reply=await dispatch(db,auth,row.id,provider,{intent:null,frame},i,signal);
+      if (!reply.retryable) break;
+    }
+    if (!reply || reply.retryable) throw unavailable();
+    fields=resolveFragment(previous,frame,reply.output);
   }
-  if (!reply || reply.retryable) throw unavailable();
-  const fields=resolveFragment(previous,frame,reply.output);
   if (!fields) return finish("unclear");
+  delete context.focus;
   context.draft={kind:"add",origin:previous.draft?.origin??row.id,cartRevision:String(revision),
-    until:previous.draft?.until??Math.min(+row.createdAt+300000,+row.expiresAt),...fields};
+    until:previous.draft?.until??Math.min(+row.createdAt+300000,+row.expiresAt,previous.resultsUntil??Infinity),...fields};
   if (!fields.target || !fields.quantity) return finish("missing");
   const call={name:"propose_add" as const,args:{sku:fields.target,quantity:fields.quantity}};
   const {terms}=await execute(db,auth.guest,context.search,call,call);
@@ -180,8 +190,50 @@ async function conversation(db:Database,auth:Auth,row:Turn,body:TurnBody,previou
   return {...await issue(db,auth,row,body,context,revision,terms),simulated:typeof provider==="function"};
 }
 
-function reference({sku,variantId,stock,price,revision,name,facts,id}:Candidate) {
-  return {sku,variantId,stock,price,revision,name,product:id,option:facts.find(f=>f.startsWith("Colour "))?.slice(7)};
+const focusOutcome=z.enum(["selected","ambiguous","stale"]);
+
+// Read-only selection always follows the order of the original cards. Requery
+// catalog facts by identity without treating a new ranking as the old list.
+async function focusReply(db:Database,auth:Auth,row:Turn,prior:Context,sku:string|null,paid:boolean,
+  replay?:z.infer<typeof focusOutcome>):Promise<GuideResult> {
+  let context={...prior};
+  delete context.draft;
+  delete context.focus;
+  const shown=prior.terms??[];
+  let outcome=replay??(sku?"selected":"ambiguous");
+  let product:Candidate|undefined;
+  if (outcome==="selected") {
+    const current=await discover(db,prior.search);
+    const unchanged=shown.length===prior.refs.length && shown.every((term,i)=>
+      term.sku===prior.refs[i] && current.some(c=>c.sku===term.sku && isDeepStrictEqual(reference(c),term)));
+    if (unchanged && sku && prior.refs.includes(sku)) product=current.find(c=>c.sku===sku);
+    if (product) context.focus=product.sku;
+    else {
+      if (replay) throw stale();
+      outcome="stale";
+      context={search:prior.search,refs:[]};
+    }
+  }
+  await db.transaction(async tx=>{
+    const access=await verify(tx,auth,row.id,replay?"done":"pending");
+    if (context.resultsUntil && context.resultsUntil<=access.now) throw stale();
+    if (!replay) await tx.update(turns).set({state:"done",context:contextSchema.parse(context),
+      result:{focusOutcome:outcome}}).where(eq(turns.id,row.id));
+  });
+  const index=product?prior.refs.indexOf(product.sku):-1;
+  const position=index<0?undefined:index+1;
+  const text=product?
+    "Result "+position+" · "+product.name+" ("+shown[index].option+") · "+
+      formatPrice(BigInt(product.price.replace(".","")))+" · "+product.stock+" in stock. "+
+      product.facts.join(" · ")+". You can ask me to add it or tell me a quantity to review.":
+    outcome==="stale"?"Those results have changed. Search again to see current options.":
+      "Which item did you mean? Choose a result number or name from the latest list.";
+  return {kind:product?"matches":"clarify",turnId:row.id,expiresAt:row.expiresAt.toISOString(),simulated:!paid,
+    resultPosition:position,products:product?[product]:[],text,summary:summarize(context)};
+}
+
+function reference({sku,variantId,stock,price,revision,name,facts,id,category,connections}:Candidate) {
+  return {sku,variantId,stock,price,revision,name,product:id,category,connections,option:facts.find(f=>f.startsWith("Colour "))?.slice(7)};
 }
 
 export async function guideTurn(db:Database,auth:Auth,key:string,request:TurnBody,
@@ -196,6 +248,8 @@ export async function guideTurn(db:Database,auth:Auth,key:string,request:TurnBod
   const {row,replay,context}=admission;
   try {
     if (replay) {
+      const focus=z.object({focusOutcome}).safeParse(row.result);
+      if (focus.success) return focusReply(db,auth,row,context,context.focus??null,paid,focus.data.focusOutcome);
       const stored=z.object({dialogue}).safeParse(row.result);
       if (stored.success) return conversationalReply(row,context,stored.data.dialogue,paid);
     }
@@ -204,6 +258,7 @@ export async function guideTurn(db:Database,auth:Auth,key:string,request:TurnBod
     if (action && !replay) {
       const previous:Context={...context??{search:emptySearch,refs:[]}};
       delete previous.draft;
+      delete previous.focus;
       if (action.direct) return {...await issue(db,auth,row,body,previous,admission.revision),simulated:!paid};
       const proposal=await run(db,auth,row.id,provider,previous.search,{name:"propose_add",args:action.args},deadline);
       if (!proposal.terms) throw invalid();
@@ -211,18 +266,25 @@ export async function guideTurn(db:Database,auth:Auth,key:string,request:TurnBod
     }
     let next=interpret(body.message,context);
     if (!evaluation && !replay && context) {
-      if (context.draft && cancels(body.message))
+      if ((context.draft || context.focus) && cancels(body.message))
         return await conversation(db,auth,row,body,context,admission.revision,provider,deadline);
+      const referenceSku=inspectReference(body.message,context);
+      if (referenceSku!==undefined) {
+        if (referenceSku && context.draft && !isReadOnlyReference(body.message))
+          return await conversation(db,auth,row,body,context,admission.revision,provider,deadline,undefined,
+            {target:referenceSku,quantity:context.draft.quantity});
+        return await focusReply(db,auth,row,context,referenceSku,paid);
+      }
+      const quantity=selectedQuantity(body.message);
+      if (context.focus && quantity && !context.draft)
+        return await conversation(db,auth,row,body,context,admission.revision,provider,deadline,undefined,
+          {target:context.focus,quantity});
       const frame=shoppingFrame(body.message,context);
       if (frame && next.call?.name!=="read_cart" && (context.draft || next.call?.name!=="search_products"))
         return await conversation(db,auth,row,body,context,admission.revision,provider,deadline,frame);
-      if (!context.draft && !next.call) {
-        const sku=inspectReference(body.message,context);
-        if (sku) next={search:context.search,call:{name:"get_variant",args:{sku}}};
-      }
-      // A fresh category request replaces an unfinished action. Ordinary
+      // A fresh category request replaces the previous list. Ordinary
       // refinements keep the constraints of the current product search.
-      if (!next.call && context.draft) {
+      if (!next.call && context.search.category) {
         const fresh=interpret(body.message);
         if (fresh.search.category && fresh.search.category!==context.search.category) next=fresh;
       }
@@ -239,14 +301,16 @@ export async function guideTurn(db:Database,auth:Auth,key:string,request:TurnBod
     const refs=listing?decision.skus:context?.refs??[];
     const terms=listing?current.products.map(reference):context?.terms;
     const alternatives=listing?current.alternatives?.map(reference):context?.alternatives;
+    const snapshot=contextSchema.parse({search,refs,terms,alternatives,
+      resultsUntil:listing?+row.expiresAt:context?.resultsUntil,focus:listing?undefined:context?.focus});
     await db.transaction(async tx=>{
       await verify(tx,auth,row.id,replay?"done":"pending");
       if (!replay) {
-        await tx.update(turns).set({state:"done",result:{decision,call},context:contextSchema.parse({search,refs,terms,alternatives})}).where(eq(turns.id,row.id));
+        await tx.update(turns).set({state:"done",result:{decision,call},context:snapshot}).where(eq(turns.id,row.id));
       }
     });
     return {turnId:row.id,kind:decision.kind,products:current.products,text:current.text,simulated:!paid,
-      expiresAt:row.expiresAt.toISOString(),summary:summarize({search,refs,terms})};
+      expiresAt:row.expiresAt.toISOString(),summary:summarize(snapshot)};
   } catch (error) {
     if (!replay) await db.update(turns).set({state:"failed"}).where(and(eq(turns.id,row.id),eq(turns.state,"pending")));
     throw error;

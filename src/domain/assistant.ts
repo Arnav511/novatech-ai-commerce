@@ -62,10 +62,11 @@ export const decisionSchema=z.strictObject({
 });
 export type Decision=z.infer<typeof decisionSchema>;
 const recommendation=z.strictObject({sku,variantId:z.uuid(),price:z.string(),revision:z.string(),stock:z.int(),
-  name:z.string().optional(),option:z.string().optional(),product:z.string().optional()});
+  name:z.string().optional(),option:z.string().optional(),product:z.string().optional(),
+  category:z.string().optional(),connections:z.array(z.string()).max(10).optional()});
 export type Recommendation=z.infer<typeof recommendation>;
 export const contextSchema=z.strictObject({search:searchSchema,refs:z.array(sku).max(5),
-  terms:z.array(recommendation).max(5).optional(),
+  terms:z.array(recommendation).max(5).optional(),focus:sku.optional(),resultsUntil:z.int().optional(),
   alternatives:z.array(recommendation).max(20).optional(),
   draft:z.strictObject({kind:z.literal("add"),origin:z.uuid(),until:z.int(),cartRevision:z.string(),
     target:sku.nullable(),quantity:selection.shape.quantity.nullable()}).optional()});
@@ -74,12 +75,12 @@ export const emptySearch:Search={category:null,keywords:[],min:null,max:null,min
 export type Candidate={
   id:string;variantId:string;name:string;category:string;categoryName:string;sku:string;price:string;
   stock:number;revision:string;factIds:string[];
-  image:string|null;alt:string|null;option:string;facts:string[];unmet:string[];
+  image:string|null;alt:string|null;option:string;facts:string[];unmet:string[];connections?:string[];
 };
 export type GuideResult={
   turnId:string; kind:Decision["kind"]|"added"|"canceled"; text:string; products:Candidate[]; simulated:boolean;
   proposal?:Proposal;mutation?:Mutation;
-  summary?:GuideSummary;
+  summary?:GuideSummary;resultPosition?:number;
   expiresAt:string;
 };
-export type GuideSummary={filters:string;results:{name:string;option?:string}[]};
+export type GuideSummary={filters:string;results:{name:string;option?:string;selected?:boolean}[]};

@@ -18,6 +18,32 @@ The labels in `tests/release/cases.ts` are versioned as `q6-v1` and refer to `no
 
 M8.1 supersedes the earlier provider lock and evaluation preparation notes. The storefront remains disabled for paid traffic.
 
+## M8.2D · Contextual selection, 14 December 2026
+
+**D4, D7, A1–A4, G3, Q1–Q3, Q5–Q6.** This section updates the conversational correction below. The owner verified the earlier quantity, review, confirmation and manual cart path on `b49d87d`. The next checkpoint addresses a failure before that path, when the shopper expressed interest by position.
+
+### Ordered recommendations and selection
+
+The server keeps the latest search and up to five displayed product and SKU snapshots in card order. The optional `focus` is one of those SKUs. The optional `resultsUntil` caps reuse at the original result turn’s deadline (at most 30 minutes and within the session). A follow-up cannot extend that list. The snapshots include category and known connectivity values. Raw messages are transient. No new table, transcript, provider field or credential is required.
+
+| Input in a browser session | Route and effect |
+| --- | --- |
+| Independent exact instruction | Existing M6 recognizer and authority checks run first. Its grammar is unchanged. |
+| Interest, an ordinal, a name, an INR price or a qualifying attribute | Resolve locally against displayed entries only. Positions are one-based. Last uses the displayed length. Cheapest requires a unique minimum. Wireless means Bluetooth or receiver. Hidden siblings never occupy positions. |
+| A product question or demonstrative | Use the selected or uniquely identified displayed SKU and show verified facts with its original number. Keep the full ordered list. A question or interest creates no add draft or proof. |
+| Multiple matches, no match or out-of-range position | Ask for a current number or name. Clear previous selection and unfinished review fields. Never fall back to the first result. |
+| New search or refinement | Replace the result set and clear focus, including on an empty result. A fresh category can start a new search. |
+| Addition request or missing field | A selected item can supply the target. Ask for a missing count. A standalone positive quantity after selection can only start a review. A bare choice can complete an existing quantity-first draft. |
+| Explicit review button or cancellation | Confirm with the existing one-use proof and atomic receipt path. Cancellation abandons the action. Another turn supersedes a pending proof. |
+
+Selection runs after guest, invitation, session, prior-turn and rate checks and before the addition extractor. Requery the catalog using the saved constraints and compare every displayed identity, variant, stock, price, revision and reference attribute by SKU. A changed or missing entry invalidates the list. Never assign a position using the refreshed ranking. A local selection replay checks the original turn and revalidates facts. Legacy snapshots missing the new facts may require a fresh search. A quote and confirmation still independently enforce ownership, exact terms, quantity, cart and SKU revisions, expiry, proof and idempotency.
+
+### Offline regression and acceptance
+
+After building, run `npm run test:e2e` with `PW_GUIDE_HTTP=selection` against the isolated release fixture, separately from the original `PW_GUIDE_HTTP=1` journey. The mock serves both token counting and generation locally. The gaming keyboard search below ₹4,000 must return Signal 75 then Orbit 75. Selecting the second result by position and name must keep result 2, with no review or write. Entering 1 must show a review for blue KB-BLUE at ₹3,299.50. Confirming once must leave one matching line and that subtotal in the manual cart. The second part checks ambiguity, price, wireless, follow-up questions, quantity clarification and cancellation at mobile width.
+
+The frozen Q6 dataset, original journal and read-only evaluation route are unchanged. These offline checks do not extend the historic scores to the corrected browser path. The [separate candidate and owner approval requirements](#evaluation-impact-and-restricted-retest) still apply. Keep live access disabled. The latest observed development estimate is ₹1.18224, leaving at most ₹8.81776 under the existing ₹10 guard. Earlier figures below are historical.
+
 ## M8.2D correction · Conversational additions, 14 December 2026
 
 **D4, D7, A1–A4, G3, Q1–Q3, Q5–Q6.** The owner’s live check of 9351272 failed after discovery. This correction supersedes the earlier browser retest plan and disclosure. Manual acceptance is pending. Keep paid access disabled.

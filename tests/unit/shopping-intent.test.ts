@@ -21,6 +21,23 @@ test("A1 A3 supported product references preserve ambiguity, including a tie",()
   expect(inspectReference("The cheaper option",{...context,terms:context.terms!.map(t=>({...t,price:"100.00"}))})).toBeNull();
 });
 
+test("A1 A2 positions, names, exact prices and attributes resolve in display order only",()=>{
+  const terms=context.terms!.map((t,i)=>({...t,option:"blue",connections:i?["Bluetooth"]:["USB"]}));
+  const pair={...context,terms};
+  for (const ref of ["I like the second one","number two","Result 2","I like the last one","the wireless one",
+    "the cheaper option","the ₹1,199.00 one","I like the Ledger Full one"])
+    expect(inspectReference(ref,pair),ref).toBe("KB-FULL");
+  for (const ref of ["the blue one","the seventh one","number zero","number 7","that keyboard"])
+    expect(inspectReference(ref,pair),ref).toBeNull();
+  const three={...pair,terms:[...terms,{...terms[0],sku:"KB-THIRD"}],refs:[...pair.refs,"KB-THIRD"]};
+  expect(inspectReference("last one",three)).toBe("KB-THIRD");
+  expect(inspectReference("number two",three)).toBe("KB-FULL");
+  expect(inspectReference("That keyboard",{...pair,focus:"KB-FULL"})).toBe("KB-FULL");
+  expect(inspectReference("Is the second one wireless?",pair)).toBe("KB-FULL");
+  for (const query of ["wireless only","show me wireless","show me headphones"])
+    expect(inspectReference(query,pair)).toBeUndefined();
+});
+
 test("A3 A4 do not infer quantity from a pronoun or accept model-invented slots",()=>{
   for (const message of ["Add this one","Add the blue one","Add the one you just recommended","Add the first one"]) {
     const frame=shoppingFrame(message,one)!;

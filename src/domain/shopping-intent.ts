@@ -49,7 +49,7 @@ export function shoppingFrame(message:string,context:Context):Frame|undefined {
     const group=category.startsWith("keyboard")?"keyboard":category==="headphones"?"headphones":"mouse";
     if (group!==context.search.category) return;
   }
-  if (!context.draft && !shopping.test(text)) return;
+  if (!context.draft && (!shopping.test(text) || /^i like\b/.test(text))) return;
   const focused=allChoices(context).find(t=>t.sku===context.draft?.target);
   const position=focused?terms.findIndex(t=>t.product===focused.product)+1:0;
   return {words,results:terms.map((t,i)=>({position:i+1,colour:t.option??null})),
@@ -102,19 +102,19 @@ export function resolveFragment(context:Context,frame:Frame,output:unknown) {
   return {target:choose(context,f),quantity};
 }
 
-// Read-only focus is separate from starting or continuing an addition.
-export function inspectReference(message:string,context:Context) {
-  const text=message.trim().toLowerCase().replace(/[.!?]$/,"");
-  if (!/^(?:show (?:me )?|inspect )?(?:this|that|the)(?: (?:first|second|third|fourth|fifth|cheaper|cheapest|black|blue|white|red))? (?:one(?: you just recommended)?|option|keyboard|mouse|headphones)$/.test(text)) return;
-  const words=text.split(" ");
-  if (words.some(w=>["keyboard","mouse","headphones"].includes(w) && context.search.category!==w)) return;
-  const {positions,colors,relations}=evidence(words);
-  return choose(context,{position:positions[0]??null,colour:colors[0]??null,relative:relations.length?"cheapest":null});
+export {inspectReference} from "./guide-selection";
+
+// A count following a selection can request review only. It never grants authority.
+export function selectedQuantity(message:string) {
+  const match=/^(?:just |only )?([a-z]+|[1-9]\d{0,2})(?: please)?[.!]?$/i.exec(message.trim());
+  if (!match) return;
+  const count=Number(match[1])||counts.indexOf(match[1].toLowerCase());
+  return count>0?count:undefined;
 }
 
 function choose(context:Context,f:Pick<Fragment,"position"|"colour"|"relative">) {
   const shown=context.terms??[],all=allChoices(context);
-  const previous=all.find(t=>t.sku===context.draft?.target);
+  const previous=all.find(t=>t.sku===(context.draft?.target??context.focus));
   let choices=shown;
   if (f.relative==="other") {
     if (!previous) return null;

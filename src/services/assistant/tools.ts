@@ -52,7 +52,7 @@ export function describe(s:Search) {
     ...s.conditions.filter(c=>c.strength==="required").map(label)].filter(Boolean).join(" · ");
 }
 export function summarize(context:import("@/domain/assistant").Context) {
-  return {filters:describe(context.search),results:(context.terms??[]).map(t=>({name:t.name??t.sku,option:t.option}))};
+  return {filters:describe(context.search),results:(context.terms??[]).map(t=>({name:t.name??t.sku,option:t.option,selected:t.sku===context.focus}))};
 }
 function label(c:Condition) {
   const symbol={exclude:"excluding",in:"",eq:"",lt:"<",lte:"≤",gt:">",gte:"≥"}[c.operator];
@@ -81,7 +81,9 @@ async function eligible(db:Database,input:Search,sku?:string) {
       const facts=detail.specifications.filter(f=>!f.value.variantId || f.value.variantId===v.id);
       const missed=search.conditions.filter(c=>!matches(facts.find(f=>f.code===c.code)?.value,c));
       if (missed.some(c=>c.strength==="required")) continue;
+      const connectivity=facts.find(f=>f.code==="connections")?.value;
       options.push({id:p.id,variantId:v.id,name:p.name,category:p.category,categoryName:p.categoryName,sku:v.sku,
+        connections:connectivity?.state==="known"?values(connectivity):[],
         stock:v.stock,revision:String(v.revision),factIds:facts.map(f=>f.value.id),
         price:decimal(v.pricePaise),option:v.optionKey,image:p.image,alt:p.alt,unmet:missed.map(label),
         facts:facts.map(({code,value})=>(labels[code]??code)+" "+(value.state!=="known"?value.state:

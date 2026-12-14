@@ -202,14 +202,14 @@ export function Guide({close}:{close:()=>void}) {
       {live && access?.summary && (access.summary.filters || access.summary.results.length>0) &&
         <details className="guide-context"><summary>Active search</summary>
           {access.summary.filters && <p>{access.summary.filters}</p>}
-          {access.summary.results.length>0 && <ol>{access.summary.results.map(({name,option},index)=>
-            <li key={index}>{name}{option?" · "+option:""}</li>)}</ol>}
+          {access.summary.results.length>0 && <ol>{access.summary.results.map(({name,option,selected},index)=>
+            <li key={index}>{name}{option?" · "+option:""}{selected?" (selected)":""}</li>)}</ol>}
         </details>}
       {history.map(({message,answer},index)=><div key={answer?.turnId??index}>
         <p className="guide-mine">{message}</p>
         {answer && <><p>{answer.text}</p>
           {answer.products.map((product,position)=><div key={product.sku}>
-            <span className="result-number">Result {position+1}</span>
+            <span className="result-number">Result {answer.resultPosition??position+1}</span>
             <ProductCard product={product} onInspect={()=>dialog.current?.close()}/>
           </div>)}</>}
       </div>)}
