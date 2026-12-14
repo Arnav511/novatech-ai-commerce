@@ -1,11 +1,13 @@
 import "server-only";
 import {z} from "zod";
+import {meaning,type LanguageInput} from "@/domain/guide-language";
+import {simulatedMeaning} from "./simulated-language";
 import {fragmentSchema,simulatedFragment,type Frame} from "@/domain/shopping-intent";
 import {mini} from "./campaign";
 import {decisionSchema,GuideError,limits,timeout,toolSchemas,toolCall,type ToolCall,type Decision} from "@/domain/assistant";
 import type {Counters} from "./meter";
 
-export type Input={intent:ToolCall|null;frame?:Frame;evidence?:Decision;callId?:string};
+export type Input={intent:ToolCall|null;language?:LanguageInput;frame?:Frame;evidence?:Decision;callId?:string};
 export type Reply={output:unknown;usage?:Counters;retryable?:boolean;callId?:string};
 export type Provider=(input:Input,signal:AbortSignal)=>Promise<Reply>;
 export const clarify:Decision={kind:"clarify",skus:[]};
@@ -16,7 +18,14 @@ function schema(type:z.ZodType) {
   delete json.$schema;
   return json;
 }
-export function payload({intent,evidence,callId,frame}:Input,model=mini) {
+export function payload({intent,evidence,callId,frame,language}:Input,model=mini) {
+  if (language) return {
+    model,store:false as const,service_tier:"default" as const,reasoning:{effort:"none" as const},
+    max_output_tokens:limits.output,parallel_tool_calls:false,
+    instructions:"Classify only the customer's sanitized shopping tokens against the displayed list. Never authorize, answer or write. Missing slots null. Use discover/refine for searches including casual Indian English, max budgets and typos. Filters stay in tokens, leave all slots null on search. Select/interest for a choice, question with field for specifications (charging = battery). Position is explicit one-based rank only. Relation previous means previously viewed, last means final result. Highest/lowest compare prices. Near uses an approximate INR amount. Attribute only identifies the desired item, not a question topic. Add/quantity/variant/correct only for an explicit shopping request or a pending action reply. A price, rank or pronoun one cannot supply quantity. Use position for numbered cards. Return negate, unsupported or ambiguous intent conservatively.",
+    input:[{role:"user" as const,content:JSON.stringify(language)}],tools:[],tool_choice:"none" as const,
+    text:{format:{type:"json_schema" as const,name:"shopping_meaning",strict:true as const,schema:schema(meaning)}},
+  };
   if (frame) return {
     model,store:false as const,service_tier:"default" as const,reasoning:{effort:"none" as const},
     max_output_tokens:limits.output,parallel_tool_calls:false,
@@ -51,9 +60,9 @@ type Scenario="normal"|"invalidArgs"|"unsupported"|"fabricated"|"claim"|"injecti
   "missing"|"inconsistent"|"duplicate"|"late"|"exhaust"|"retry"|"retryForever";
 export function fakeProvider(scenario:Scenario="normal"):Provider {
   let retried=false;
-  return async({intent,evidence,frame})=>{
+  return async({intent,evidence,frame,language})=>{
     const usage={input:350,output:50,total:400};
-    const output=frame?simulatedFragment(frame):evidence??intent??clarify;
+    const output=language?simulatedMeaning(language):frame?simulatedFragment(frame):evidence??intent??clarify;
     switch(scenario) {
       case "invalidArgs":return {output:{name:intent?.name,args:{guest:"foreign"}},usage};
       case "unsupported":return {output:{name:"add_to_cart",args:{}},usage};

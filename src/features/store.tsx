@@ -83,6 +83,7 @@ function Header() {
 
 function Entry({dock=false}:{dock?:boolean}) {
   const [guide,setGuide]=useState(false);
+  const [inspection,setInspection]=useState<{turn:string;sku:string}|null>(null);
   const {query,change,categories}=useContext(Store);
   const params=useSearchParams();
   const browsing=usePathname()==="/products";
@@ -104,7 +105,7 @@ function Entry({dock=false}:{dock?:boolean}) {
     <button type="button" aria-label="Microphone unavailable" disabled><Mic size={20}/></button>
     <button className="submit" aria-label="Search catalog"><Search size={17}/><span>Search</span></button>
     <button type="button" disabled className="ai">AI {dock?"Action":"Search"} <Sparkles size={15}/></button>
-  </form>{guide && <Guide close={()=>setGuide(false)}/>}</>;
+  </form>{guide && <Guide inspection={inspection} onInspect={setInspection} close={()=>setGuide(false)}/>}</>;
 }
 
 export function Frame({categories,children}:{categories:Category[];children:React.ReactNode}) {

@@ -4,6 +4,7 @@ import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import { decisionSchema, GuideError, invalid, limits, timeout, toolCall } from "@/domain/assistant";
 import type { Permit } from "./campaign";
+import {meaning} from "@/domain/guide-language";
 import {fragmentSchema} from "@/domain/shopping-intent";
 import { payload, unavailable, type Input, type Reply } from "./provider";
 
@@ -45,7 +46,7 @@ function decode(raw:unknown,input:Input,count:number,permit:Permit):Reply {
       return {output:actual,callId:item.call_id,usage:counters};
     }
     const item=message.parse(output[0]);
-    return {output:(input.frame?fragmentSchema:decisionSchema).parse(JSON.parse(item.content[0].text)),usage:counters};
+    return {output:(input.language?meaning:input.frame?fragmentSchema:decisionSchema).parse(JSON.parse(item.content[0].text)),usage:counters};
   } catch {return rejected;}
 }
 

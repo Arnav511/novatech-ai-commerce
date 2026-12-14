@@ -44,7 +44,8 @@ function forget(key?:string) {
   catch { /* Storage is optional. */ }
 }
 
-export function Guide({close}:{close:()=>void}) {
+type Inspection={turn:string;sku:string}|null;
+export function Guide({close,inspection,onInspect}:{close:()=>void;inspection:Inspection;onInspect:(value:Inspection)=>void}) {
   const {syncGuide,cart,busy,unresolved}=useCart();
   const [retry,setRetry]=useState<Attempt>();
   const [recovery,setRecovery]=useState<string>();
@@ -120,6 +121,7 @@ export function Guide({close}:{close:()=>void}) {
         forget(recovery??retry?.key);
         setRecovery(undefined);
         setHistory([]);
+        onInspect(null);
         setRetry(undefined);
         setConsent(false);
         setAccess({enabled:true,mode:access?.mode,expiresAt:action==="end"?undefined:access?.expiresAt});
@@ -139,7 +141,9 @@ export function Guide({close}:{close:()=>void}) {
         if (action==="retry") attempt=retry;
         else if (action==="submit") {
           attempt={path:"turns",key:crypto.randomUUID(),message,
-            body:{message,priorTurnId:access?.priorTurnId??null,cartRevision:cart?.revision}};
+            body:{message,priorTurnId:access?.priorTurnId??null,cartRevision:cart?.revision,
+              inspectedSku:inspection && inspection.turn===access?.priorTurnId?inspection.sku:undefined}};
+          onInspect(null);
         } else if (proposal) {
           attempt={path:"actions/"+proposal.id,key:crypto.randomUUID(),message:history.at(-1)!.message,
             body:{decision:action,proof:proposal.proof,expected:proposal.expected,turnId:access?.priorTurnId}};
@@ -210,7 +214,10 @@ export function Guide({close}:{close:()=>void}) {
         {answer && <><p>{answer.text}</p>
           {answer.products.map((product,position)=><div key={product.sku}>
             <span className="result-number">Result {answer.resultPosition??position+1}</span>
-            <ProductCard product={product} onInspect={()=>dialog.current?.close()}/>
+            <ProductCard product={product} onInspect={()=>{
+              onInspect({turn:answer.turnId,sku:product.sku});
+              dialog.current?.close();
+            }}/>
           </div>)}</>}
       </div>)}
     </div>

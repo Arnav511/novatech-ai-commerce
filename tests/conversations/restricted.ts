@@ -23,7 +23,8 @@ async function main() {
     env.AI_MODEL===mini && env.AI_RATE_VERSION===schedule.version && env.AI_INR_PAISE_PER_USD==="12000" &&
     env.AI_PRIVACY_APPROVED==="true" && env.AI_COUNT_VERIFIED_FREE==="true" && env.AI_LEDGER_ID &&
     Date.now()>=schedule.from && Date.now()<schedule.until && !env.DEBUG && !env.PWDEBUG);
-  execFileSync("git",["diff","--quiet","fc2233a","--","src","catalog","package-lock.json"]);
+  requireSafe(env.APPROVED_CONVERSATION_CANDIDATE===candidate);
+  execFileSync("git",["diff","--quiet","HEAD","--","src","catalog","package-lock.json","tests/conversations"]);
   const funded=Number(env.AI_FUNDED_PAISE);
   requireSafe(Number.isSafeInteger(funded) && funded>0 && funded<=50000);
   mkdirSync(root,{recursive:true});

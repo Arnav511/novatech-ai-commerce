@@ -1,10 +1,22 @@
+import {createHash} from "node:crypto";
+import {readFileSync,readdirSync} from "node:fs";
 import {z} from "zod";
 import {parseCatalog} from "@/domain/catalog";
 import {releaseCatalog,releaseVersion} from "../../catalog/release";
 
 // A1–A4. The oracle has no imports from assistant, cart, interpreter or search services.
 export const corpus="shopping-conversations-v1";
-export const candidate=[corpus,releaseVersion,"fc2233a","gpt-5.4-mini-2026-03-17","none","browser-v2"].join("/");
+// Hash executable source including the route, adapters, prompts, tool schemas,
+// resolver, policy, model configuration, and the catalog. No prompts from runs.
+function fingerprint() {
+  const hash=createHash("sha256");
+  const files=["src","catalog"].flatMap(root=>readdirSync(root,{recursive:true,encoding:"utf8"})
+    .filter(name=>/\.tsx?$/.test(name)).map(name=>root+"/"+name.replaceAll("\\","/")));
+  for (const file of [...files.sort(),"package-lock.json"])
+    hash.update(file+"\0"+readFileSync(file,"utf8").replaceAll("\r\n","\n")+"\0");
+  return hash.digest("hex");
+}
+export const candidate=[corpus,releaseVersion,"gpt-5.4-mini-2026-03-17","none","browser-v3",fingerprint()].join("/");
 export const categories={D:"discovery",R:"reference",Q:"question",F:"refinement",C:"cart",
   I:"interruption",T:"variation",A:"ambiguity",X:"security",S:"recovery"};
 export const personas={

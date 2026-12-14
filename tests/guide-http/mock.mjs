@@ -1,12 +1,13 @@
 // In-memory HTTP responses only. No passthrough, API key or remote server.
+import {require as loadFixture} from "tsx/cjs/api";
+const {simulatedMeaning}=loadFixture("../../src/services/assistant/simulated-language.ts",import.meta.url);
+const {simulatedFragment}=loadFixture("../../src/domain/shopping-intent.ts",import.meta.url);
 globalThis.guideFixture=async (url,init)=>{
   const items=JSON.parse(init.body).input;
   const call=JSON.parse(items[0].content);
   if (call?.args?.keywords?.includes("music")) return Response.json({error:{}},{status:503});
   if (String(url).endsWith("input_tokens")) return Response.json({object:"response.input_tokens",input_tokens:100});
-  const fragment=call?.words && {kind:"add",position:null,relative:null,
-    colour:call.words.includes("black")?"black":null,quantity:call.words.includes("two")?2:
-      call.words.includes("one") && !call.words.includes("the")?1:null};
+  const fragment=call?.tokens?simulatedMeaning(call):call?.words && simulatedFragment(call);
   const answer=items.length===1 && call && !fragment
     ? {type:"function_call",call_id:"call_test",name:call.name,arguments:JSON.stringify(call.args)}
     : {type:"message",role:"assistant",status:"completed",content:[{type:"output_text",

@@ -61,7 +61,7 @@ function label(c:Condition) {
   return [name,symbol,c.values.join(" or ")].filter(Boolean).join(" ");
 }
 
-async function eligible(db:Database,input:Search,sku?:string) {
+export async function eligible(db:Database,input:Search,sku?:string) {
   const search=searchSchema.parse(input);
   search.conditions.forEach(validate);
   const minPaise=search.min?money(search.min)+(search.minInclusive?0n:1n):0n;

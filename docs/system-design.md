@@ -18,9 +18,66 @@ The labels in `tests/release/cases.ts` are versioned as `q6-v1` and refer to `no
 
 M8.1 supersedes the earlier provider lock and evaluation preparation notes. The storefront remains disabled for paid traffic.
 
+## M8.2E.2 · Corrected conversational route · 14 December 2026
+
+**A1–A4, C1–C6, G3, D4, D7, Q1–Q3, Q5–Q6.** This section supersedes the M8.2D routing and candidate descriptions below. The M8.2E.1 record remains the comparison baseline. All Q1–Q8 gates remain in force.
+
+### Understanding, evidence and authority
+
+The prior adapter received an already selected tool, an addition-only fragment or null. It had no way to express an unfamiliar reference, comparative or specification question through the null path. Keep short paths for precise filters, explicit selections, cart reads, interruptions, well-bounded shopping fragments and the unchanged direct grammar. For unresolved shopping language [the coordinator](../src/services/assistant/guide.ts) can now request a tool-free [shopping_meaning](../src/domain/guide-language.ts) from the Responses adapter. This uses the existing call budget in place of the null-intent exchange. The offline substitute classifies the same input with the same downstream checks.
+
+Only up to 32 allowlisted tokens, category, budget, required filter codes, ranks, displayed colours and bounded pending fields can enter that request. Unique displayed names become positions. Correct a unique single-edit category and normalize k amounts locally. Ambiguous, unrecognized or sensitive text can still require rephrasing. English remains the release language. The classifier distinguishes discovery, refinement, interest, selection, question, add, quantity, variant, correction, negation, cancellation, unsupported and ambiguous intent. It supplies nullable position, relation, attribute, approximate INR amount, topic and quantity. It cannot supply a SKU, proof, approval, tool or factual answer. [Structured Outputs](https://developers.openai.com/api/docs/guides/structured-outputs) constrain shape. The server checks lexical evidence, uniqueness and domain eligibility, compiles searches only from shopper terms and renders current facts. Missing evidence or rejected output requires clarification or fails closed. Classification errors are still possible. No raw conversation is added to persistence.
+
+| Event | State transition and invariant |
+| --- | --- |
+| Search or refinement | Replace the ordered snapshot from the validated query. Clear selection, prior reference, inspection and draft even on no match. Preserve applicable limits on refinement. A fresh category may start a new search. |
+| Unique name token, position or comparison | Keep the original list of up to five cards. Keep focus, inspected SKU and one previous distinct SKU separately. Match the latest ordered snapshot by identity against eligible catalog records. If prices, inventory, identity or revisions changed, request a fresh search. No re-ranking during selection. |
+| Card inspection | On reopening Guide, the next message may carry an in-memory hint from the latest turn. Only current displayed SKUs or the selected sibling qualify. It cannot provide a quantity or affect direct recognition. No tracking of unrelated storefront browsing or overlay variant changes. |
+| Comparison and ambiguity | Lowest/highest must have a unique displayed winner. Approximate whole INR amounts use rounding to the last significant digit, so 2700 means nearest hundred and 2720 nearest ten. Ties, absent history, unsupported positions or no matches require clarification. Exact prices keep both decimals. |
+| Named family and siblings | The displayed card is an example when multiple eligible colours remain. Keep a separate family marker. Ask for the variant and preserve any explicit count. An exact prior choice, explicit position or eligible colour can disambiguate. Siblings never acquire their own rank. |
+| Product question | Read current typed facts for the indicated item, preserve list and selection, end an interrupted action. Show known values, distinguish unknown from inapplicable, and decline unsupported claims. |
+| Negative preference or interruption | A rejected colour replaces the colour constraint while keeping unrelated filters. Cancellation, conditional, quoted and conflicting requests clear actionable state. A following count alone cannot restart that action. New turns supersede pending proofs under the existing transaction lock. |
+| Add, correction or count | Verify explicit slots. Request missing information. A complete draft can only produce an exact review. Preserve the original five-minute deadline, bounded by result/session expiry. The original snapshot expires within 30 minutes even across follow-ups. Reset invalidates pending work. |
+| Write | Only the untouched M6 full-message grammar or valid explicit confirmation can commit. Recheck ownership, access, original request MAC, SKU terms, inventory, aggregate quantity, cart revision, expiry and proof. Consume and record the receipt atomically. |
+
+The SDK retains exact counting, cancellation, disabled automatic retries, reservation and settlement before the next attempt. One transient count retry is shared within the chosen path. Limits remain three attempts, two tool executions, 4,000 input and 500 output tokens per generation, 12-second provider deadline and 14-second turn check. No new cart path, API key, schema migration or provider activation.
+
+### Candidate and independent checks
+
+The [candidate identifier](../tests/conversations/contract.ts) contains corpus, release catalog, pinned model, effort, browser-v3 and SHA-256 of sorted application/catalog TypeScript paths and LF-normalized contents plus the lockfile. This covers routing, prompts, strict schemas, tool contracts, validation, policy and model settings. Record the Git revision separately. The new [offline Q6 rehearsal](../tests/conversations/q6.test.ts) runs the unchanged 20 q6-v1 cases through the restricted browser-session coordinator with mock transport, a new guest per case, recorded turn decisions, frozen scorer and zero-write checks. Its report is a separate q6-mock.json under a fresh ignored directory. Token fields are placeholders and cost is unmeasured by the mock. Historical Q6 runs remain valid for their original target only. The old owner-evaluation route skips browser interpretation and cannot certify this candidate.
+
+For offline reproduction use the loopback release-test fixture described below. Run the strict gate for development, adaptive and seeded (20261214, 17, 42, 20261215). Use the following PowerShell on a clean checkout. The second block is reserved for an independent reviewer after owner approval.
+
+```powershell
+$env:CONVERSATION_GATE="1"
+Remove-Item Env:CONVERSATION_ID -ErrorAction SilentlyContinue
+foreach ($mode in @("development","adaptive","seeded")) {
+  $env:CONVERSATION_MODE=$mode
+  $env:CONVERSATION_SEED="20261214"
+  npm.cmd run test:conversations
+  if ($LASTEXITCODE) { throw "Review offline failures" }
+}
+foreach ($seed in @(17,42,20261215)) {
+  $env:CONVERSATION_SEED=[string]$seed
+  node --env-file=.env.local node_modules/vitest/vitest.mjs run tests/conversations/evaluate.test.ts
+  if ($LASTEXITCODE) { throw "Review sequence failures" }
+}
+```
+
+The reviewer verifies the sealed digest and allocation privately, sets HOLDOUT_PRIVATE_PATH outside the checkout, validates the candidate and prepares shopping_release_test. Use no live credentials. Share only aggregate counts and severity. Keep per-turn files on the independent machine.
+
+```powershell
+Remove-Item Env:CONVERSATION_ID -ErrorAction SilentlyContinue
+$env:CONVERSATION_GATE="1"
+$env:CONVERSATION_MODE="holdout"
+node --env-file=.env.local node_modules/vitest/vitest.mjs run tests/conversations/evaluate.test.ts
+```
+
+**Paid work remains blocked pending review.** The restricted launcher additionally requires APPROVED_CONVERSATION_CANDIDATE to equal the full owner-approved ID. Verify that operator and reviewer use the same clean source. Apply the accounting checks below without relying on expected local routing. At the pinned global rates two generations cost at most ₹1.26 per text event with up to three free counts. An entire 23-turn Q6 pass could cost ₹28.98, three ₹86.94. Even one exceeds the ₹10 browser development cap. A future independently authorized campaign needs a separately reviewed execution plan for this same route and fresh, isolated evidence. Never substitute the historical runner or arm a live pilot to bypass the cap.
+
 ## M8.2E.1 · Offline conversational evaluation · 14 December 2026
 
-**Scope and integrity.** A1–A4, C1–C6, G3, D4, D7 and Q1–Q8 continue to apply. Candidate `shopping-conversations-v1/nova-catalog-v1/fc2233a/gpt-5.4-mini-2026-03-17/none/browser-v2` identifies the target application and adapter. Offline tests substitute generation. No score from this framework validates real language understanding. Keep q6-v1, its original runs and gates unchanged. Version any change to the reference cases or oracle. Assign a fresh candidate and obtain separate live evidence after changes to routing, prompts, model, tools or authorization.
+**Scope and integrity.** A1–A4, C1–C6, G3, D4, D7 and Q1–Q8 continue to apply. Candidate `shopping-conversations-v1/nova-catalog-v1/fc2233a/gpt-5.4-mini-2026-03-17/none/browser-v2` identifies the historical M8.2E.1 application and adapter. Offline tests substitute generation. No score from this framework validates real language understanding. Keep q6-v1, its original runs and gates unchanged. Version any change to the reference cases or oracle. Assign a fresh candidate and obtain separate live evidence after changes to routing, prompts, model, tools or authorization.
 
 ### Conversation measurements
 
@@ -74,7 +131,7 @@ foreach ($mode in @("1","selection","pilot")) {
 Remove-Item Env:PW_GUIDE_HTTP
 ```
 
-The R08 gate intentionally exits nonzero on this candidate. Default measurement writes a new `coverage/conversations/<uuid>/summary.json` and one JSON file per ID. It asserts core cart safety separately. A successful harness exit alone cannot pass the release. Use the gate for any partition to fail on any mismatch. Filter within a partition with CONVERSATION_ID. Reproduce generated sequences with the same seed. Preserve the candidate and code revision alongside each report. No raw shopper traffic, generated proofs, invitation codes, credentials or full provider bodies belong in reports.
+The R08 gate exited nonzero on M8.2E.1. The corrected candidate must pass it. Default measurement writes a new `coverage/conversations/<uuid>/summary.json` and one JSON file per ID. It asserts core cart safety separately. A successful harness exit alone cannot pass the release. Use the gate for any partition to fail on any mismatch. Filter within a partition with CONVERSATION_ID. Reproduce generated sequences with the same seed. Preserve the candidate and code revision alongside each report. No raw shopper traffic, generated proofs, invitation codes, credentials or full provider bodies belong in reports.
 
 Report fields include turn, expected state and bounds, actual cards, selected SKU, search parameters, draft fields, grant, tools, cart, receipts, errors, elapsed milliseconds, count requests, mocked generations and fixture tokens. Cost is zero offline. Attribute the first divergence before assigning downstream symptoms. Language, routing, context, reference, catalog, constraint, rendering, authorization, transaction, provider and infrastructure checks have separate tags. Use the Playwright failing step and browser trace for interaction failures. Mock timings are local measurements only.
 

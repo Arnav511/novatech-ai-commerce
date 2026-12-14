@@ -8,10 +8,11 @@ import {cartService} from "@/services/cart";
 import {active,createInvite,latest,redeem,reset,type Auth} from "@/services/assistant/access";
 import {guideTurn} from "@/services/assistant/guide";
 import {decide,lookupAddition} from "@/services/assistant/actions";
-import {contextSchema,GuideError,type GuideResult,type TurnBody} from "@/domain/assistant";
+import {contextSchema,decisionSchema,GuideError,type Decision,type GuideResult,type TurnBody} from "@/domain/assistant";
 import {simulatedFragment} from "@/domain/shopping-intent";
 import {activate,mini,schedule} from "@/services/assistant/campaign";
 import * as meter from "@/services/assistant/meter";
+import {simulatedMeaning} from "@/services/assistant/simulated-language";
 import {responsesAdapter} from "@/services/assistant/responses";
 import {counted,completed,fn,message} from "../responses-fixture";
 import {product,records,type Expected} from "./contract";
@@ -35,7 +36,8 @@ export const close=()=>pool.end();
 
 // Only session-local stand-ins for the accounting tables are reset. Cart, session,
 // turn, authorization and receipt operations go through the ordinary services.
-export async function withShopper<T>(run:(step:(e:Expected)=>Promise<ReturnType<typeof score>>)=>Promise<T>) {
+export async function withShopper<T>(run:(step:(e:Expected)=>Promise<ReturnType<typeof score>>,
+  say:(message:string)=>Promise<Observation & {decision?:Decision}>)=>Promise<T>) {
   await pool.query("truncate pg_temp.bucket,pg_temp.usage,pg_temp.hold,pg_temp.provider_campaign");
   const {rows:[row]}=await pool.query("insert into pg_temp.provider_campaign default values returning ledger_id");
   const permit=await activate(db,{ledger:row.ledger_id,model:mini,version:schedule.version,fx:12000,funded:50000});
@@ -61,7 +63,7 @@ export async function withShopper<T>(run:(step:(e:Expected)=>Promise<ReturnType<
       });
     }
     let messages=0;
-    async function step(e:Expected) {
+    async function observe(e:Expected|{event:"say";message:string}) {
       // Move only the private fixture window between turns, as in the browser mock.
       if (e.message && messages++>0 && (messages-1)%4===0)
         await pool.query("delete from pg_temp.bucket where scope in ('invite-minute','network')");
@@ -79,9 +81,10 @@ export async function withShopper<T>(run:(step:(e:Expected)=>Promise<ReturnType<
         generations++;
         const items=JSON.parse(String(init?.body)).input;
         const input=JSON.parse(items[0].content);
-        if (items.length===1) tools.push(input?.words?"fragment":input?.name??"clarification");
+        if (items.length===1) tools.push(input?.tokens?"meaning":input?.words?"fragment":input?.name??"clarification");
         const output=e.event==="badOutput"?message({kind:"add",approved:true}):
           items.length>1?message(JSON.parse(items[2].output)):
+          input?.tokens?message(simulatedMeaning(input)):
           input?.words?message(simulatedFragment(input)):input?fn(input.name,input.args):message({kind:"clarify",skus:[]});
         return completed([output],{usage:{input_tokens:100,output_tokens:10,total_tokens:110,
           input_tokens_details:{cached_tokens:0},output_tokens_details:{reasoning_tokens:0}}});
@@ -139,15 +142,27 @@ export async function withShopper<T>(run:(step:(e:Expected)=>Promise<ReturnType<
       const ms=Math.round(performance.now()-t);
       if (alien) isolated=(await cart.read(alien.guest)).revision==="0";
       const currentTurn=await current();
+      // A semantic turn can execute a validated local tool without a model echo.
+      // Count only a committed call on this turn, never a predicted intent.
+      if (tools.includes("meaning") && reply && currentTurn?.id===reply.turnId) {
+        const result=currentTurn.result as {call?:{name:string}};
+        if (result.call) tools.push(result.call.name);
+      }
       const {rows:[grant]}=await pool.query('select state,mode,sku,quantity from "authorization" where cart_id=$1 and turn_id=$2',
         [cartId,reply?.turnId??review?.turnId??null]);
       const {rows:[receipt]}=await pool.query("select count(*)::int as n from receipt where cart_id=$1",[cartId]);
       const observation:Observation={reply,error,context:currentTurn?contextSchema.parse(currentTurn.context):undefined,
         search:tools.includes("search_products") && currentTurn?contextSchema.parse(currentTurn.context).search:undefined,
         cart:await cart.read(auth.guest),tools,grant,receipts:receipt.n,recovered,isolated,counts,generations,ms};
-      return score(e,observation);
+      // A clarification may retain a prior snapshot. Only the current decision
+      // names the products being returned in this response.
+      const stored=reply && currentTurn?.id===reply.turnId?
+        currentTurn.result as {decision?:unknown;dialogue?:string}:undefined;
+      const decision=stored?.decision?decisionSchema.parse(stored.decision):
+        stored?.dialogue?{kind:"clarify" as const,skus:[]}:undefined;
+      return {...observation,decision};
     }
-    return await run(step);
+    return await run(async e=>score(e,await observe(e)),message=>observe({event:"say",message}));
   } finally {
     for (const digest of guests) await pool.query("delete from guest where token_digest=$1",[digest]);
     for (const id of invites) await pool.query("delete from invite where id=$1",[id]);

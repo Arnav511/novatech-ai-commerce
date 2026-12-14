@@ -13,6 +13,7 @@ export const limits={
 export const turnBody=z.strictObject({
   message:z.string().max(limits.message).trim().min(1),
   priorTurnId:z.uuid().nullable(),
+  inspectedSku:z.string().regex(/^[A-Z0-9-]{1,100}$/).optional(),
   cartRevision:z.string().regex(/^(0|[1-9]\d{0,18})$/).optional(),
 });
 export type TurnBody=z.infer<typeof turnBody>;
@@ -67,9 +68,10 @@ const recommendation=z.strictObject({sku,variantId:z.uuid(),price:z.string(),rev
 export type Recommendation=z.infer<typeof recommendation>;
 export const contextSchema=z.strictObject({search:searchSchema,refs:z.array(sku).max(5),
   terms:z.array(recommendation).max(5).optional(),focus:sku.optional(),resultsUntil:z.int().optional(),
+  inspected:sku.optional(),previous:sku.optional(),family:z.uuid().optional(),
   alternatives:z.array(recommendation).max(20).optional(),
   draft:z.strictObject({kind:z.literal("add"),origin:z.uuid(),until:z.int(),cartRevision:z.string(),
-    target:sku.nullable(),quantity:selection.shape.quantity.nullable()}).optional()});
+    family:z.uuid().optional(),target:sku.nullable(),quantity:selection.shape.quantity.nullable()}).optional()});
 export type Context=z.infer<typeof contextSchema>;
 export const emptySearch:Search={category:null,keywords:[],min:null,max:null,minInclusive:true,maxInclusive:true,conditions:[]};
 export type Candidate={

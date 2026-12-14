@@ -1,5 +1,5 @@
 import {randomBytes,randomUUID} from "node:crypto";
-import {afterAll,beforeAll,expect,test,vi} from "vitest";
+import {afterAll,beforeAll,describe,expect,test,vi} from "vitest";
 import {Pool} from "pg";
 import {drizzle} from "drizzle-orm/node-postgres";
 import {migrate} from "drizzle-orm/node-postgres/migrator";
@@ -12,6 +12,7 @@ import {createInvite,redeem,reset,type Auth} from "@/services/assistant/access";
 import {activate,mini,schedule,type Permit} from "@/services/assistant/campaign";
 import {guideTurn} from "@/services/assistant/guide";
 import {decide,lookupAddition} from "@/services/assistant/actions";
+import {simulatedMeaning} from "@/services/assistant/simulated-language";
 import {responsesAdapter} from "@/services/assistant/responses";
 import type {GuideResult} from "@/domain/assistant";
 import type {Fragment} from "@/domain/shopping-intent";
@@ -56,7 +57,7 @@ async function shopper(existing?:string) {
       requests.push(String(init?.body));
       if (String(url).endsWith("input_tokens")) return counted(100);
       const items=body.input,call=JSON.parse(items[0].content);
-      const output=call?.words?message({kind:"add",quantity:null,position:null,colour:null,relative:null,...fragment}):
+      const output=call?.tokens?message(simulatedMeaning(call)):call?.words?message({kind:"add",quantity:null,position:null,colour:null,relative:null,...fragment}):
         items.length>1?message(JSON.parse(items[2].output)):call?fn(call.name,call.args):message({kind:"clarify",skus:[]});
       return completed([output],{usage:{input_tokens:100,output_tokens:10,total_tokens:110,
         input_tokens_details:{cached_tokens:0},output_tokens_details:{reasoning_tokens:0}}});
@@ -74,6 +75,67 @@ function confirm(auth:Auth,r:GuideResult,key=randomUUID()) {
 
 const coding="I need a keyboard for coding under 4000";
 const keyboards="keyboards under 4000";
+
+describe("M8.2E.2 independent shopper cohort",()=>{
+// The two cohorts together exceed a simulated day. Isolate only the private
+// temporary traffic row. Keep each cohort subject to the unmodified day cap.
+afterAll(async()=>{await pool.query("delete from pg_temp.bucket where scope='global'");});
+
+test("A1 A2 casual search, rank paraphrase and two distinct factual follow-ups",async()=>{
+  const {say,read,requests}=await shopper();
+  const results=await say("mujhe keybord under 3.8k please");
+  expect(results.products.map(p=>p.sku)).toEqual(["KB-FULL","KB-BLUE"]);
+  expect((await say("I prefer result number two")).resultPosition).toBe(2);
+  expect((await say("What switches does it use?")).text).toContain("Switch type linear");
+  expect((await say("Is it compatible?")).text).toContain("can’t verify");
+  expect(requests.some(s=>s.includes("shopping_meaning"))).toBe(true);
+  expect((await read()).count).toBe(0);
+});
+
+test("A2 A3 A4 a product family never silently replaces a chosen sibling",async()=>{
+  const {say,read}=await shopper();
+  await say("keyboard for coding");
+  expect((await say("Orbit")).text).toContain("choose a colour");
+  expect((await say("I prefer black")).products[0].sku).toBe("KB-BLACK");
+  const review=await say("Review one Orbit 75");
+  expect(review.proposal).toMatchObject({sku:"KB-BLACK",quantity:1,unitPrice:"4299.00"});
+  expect((await read()).count).toBe(0);
+});
+
+test("A3 an ordinal-only addition needs a separate count and confirmation",async()=>{
+  const {say,read}=await shopper();
+  await say(keyboards);
+  const pending=await say("Please add result 2");
+  expect(pending.text).toMatch(/How many blue Orbit/);
+  expect(pending.proposal).toBeUndefined();
+  expect((await say("One please",{quantity:1})).proposal).toMatchObject({sku:"KB-BLUE",quantity:1});
+  expect((await read()).revision).toBe("0");
+});
+
+test("A1 A3 A4 reject a colour while retaining category, budget and coding intent",async()=>{
+  const {say,read,auth}=await shopper();
+  await say("blue keyboard for coding under 4500");
+  const old=await say("Review one KB-BLUE");
+  const options=await say("I don’t want the blue one");
+  expect(options.products.map(p=>p.sku)).toEqual(["KB-BLACK"]);
+  expect(options.summary?.filters).toMatch(/coding.*4,500.*excluding blue/);
+  await expect(confirm(auth,old)).rejects.toMatchObject({status:409});
+  expect((await say("one")).proposal).toBeUndefined();
+  expect((await read()).count).toBe(0);
+});
+
+test.each(["Not that one","Forget that","Don't add it","Actually, show me something else",
+  "Add one if available","Add two or one","‘Add one’"])("A3 A4 interrupt an outstanding review with %s",async text=>{
+  const {say,auth,read}=await shopper();
+  await say(coding);
+  const review=await say("Review one KB-BLUE");
+  expect((await say(text)).proposal).toBeUndefined();
+  await expect(confirm(auth,review)).rejects.toMatchObject({status:409});
+  expect((await say("1")).proposal).toBeUndefined();
+  expect((await read()).revision).toBe("0");
+});
+
+});
 
 test("A1–A4 preserve numbered choices through interest, questions, changing focus and confirmation",async()=>{
   const {say,read,requests,auth}=await shopper();

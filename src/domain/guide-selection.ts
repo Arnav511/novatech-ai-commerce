@@ -27,16 +27,23 @@ function matches(t:Recommendation,word:string) {
 export function inspectReference(message:string,context:Context):string|null|undefined {
   const text=message.trim().toLowerCase().replace(/[.!?]$/,"").replace(/\s+/g," ");
   const terms=context.terms??[];
-  const focus=terms.find(t=>t.sku===(context.focus??context.draft?.target));
+  const focus=[...terms,...context.alternatives??[]].find(t=>t.sku===(context.focus??context.inspected??context.draft?.target));
   if (productQuestion.test(text) || demonstrative.test(text)) return focus?.sku??unique(terms);
   const interested=interest.test(text);
-  const question=/^is (.+) (?:wireless|wired|available|in stock)$/.exec(text);
+  const question=/^is (.+) (?:wireless|wired|available|in stock|blue|black|white|red)$/.exec(text);
   const subject=question?.[1]??text.replace(interest,"").replace(inspect,"");
   if (demonstrative.test(subject)) return focus?.sku??unique(terms);
   const label=subject.replace(/^(?:the|this|that) /,"");
   const key=label.replace(/ (?:one|option|result|item|product)$/,"");
   const named=terms.filter(t=>t.name && [t.name,t.option+" "+t.name,t.name+" "+t.option].some(n=>n.toLowerCase()===key));
   if (named.length) return unique(named);
+  // Only a complete name token/prefix at a selection boundary. "Find ..." and
+  // category searches remain queries. Never turn an ambiguous prefix into a rank.
+  if (/^[a-z][a-z -]{2,}$/.test(key) && !attribute.test(key) &&
+      !/^(?:keyboard|mouse|headphones|gaming|office|study|music)$/.test(key)) {
+    const partial=terms.filter(t=>t.name?.toLowerCase().startsWith(key+" "));
+    if (partial.length) return unique(partial);
+  }
 
   let index=ordinals.indexOf(key);
   const numbered=/^(?:number |result |option |#)(?:number )?(\d+|one|two|three|four|five|six|seven|eight|nine|ten)$/.exec(key);
@@ -63,8 +70,7 @@ export function inspectReference(message:string,context:Context):string|null|und
   }
   const price=/^(?:(?:one|option) (?:at|for) )?(?:₹|rs\.?|inr)\s*(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{1,2}))?$/.exec(qualifier);
   if (price) return unique(choices.filter(t=>t.price===price[1].replaceAll(",","")+"."+(price[2]??"").padEnd(2,"0")));
-  if (interested ||
-      (subject!==label && / (?:one|option|result)$/.test(label))) return null;
+  if (interested || (subject!==label && / (?:one|option|result)$/.test(label))) return null;
 }
 
 export function isReadOnlyReference(message:string) {
