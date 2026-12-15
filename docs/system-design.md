@@ -4,9 +4,86 @@
 
 [Requirements](product-requirements.md), [D1–D8](requirements-review.md) and [P1–P6](technical-planning.md#decision-record) govern implementation. Introduce entities only as milestones need them, starting with catalog persistence in M2. Deliberate cart opening and successful modification renew inactivity expiry. Plan an early preview after M3 subject to hosting approval. Visual decisions remain owner-led. The approval record in technical planning supersedes earlier proposal wording.
 
+## M8.2E.4B · Requirement fidelity · 15 December 2026
+
+**Current offline checkpoint.** Supersedes pilot launch instructions below. The successful browser-v5 R01 and failed N01 attempt `3606405e-e80c-4ba6-b38d-d0a0195a8043` remain historical. The N01 search used an inclusive maximum and no purpose. The provider's complete interpretation was not retained. No historical scores have been changed.
+
+**A1–A4, D4, Q1, Q5.** The same screened provider request distinguishes discovery, purpose, required and preferred conditions, price operators, edits, scope, uncertainty and references. After decoding a search edit and before catalog execution, [reviewSearch](../src/domain/requirement-fidelity.ts) cross-checks explicit, local evidence against the proposed delta. It reuses the product vocabulary, checks numeric comparisons and units, and sends corrected edits through the existing literal evidence, type and category validation. Unknown expressions can still carry grounded edits. Contradictions, unsafe withdrawal, unsupported hardening or ambiguous precision pause the list. Context loses references, focus and draft. Admission still cancels outstanding authority. New explicit discovery after suspension starts from empty requirements. The direct grammar, approval, SKU, receipt, stock and transaction checks are unchanged. This is a bounded check on semantic search turns. It cannot prove completeness for every paraphrase, multi-clause correction, unit or inferred preference. Some conflicts will need clarification.
+
+**D7, Q2, Q6.** The restricted browser pilot uses `shopping-measurement-v3` alongside the unchanged public v1/v2 reports. Exact digest and fixture order are regression signals. The synthetic diagnostic separately checks model fields, normalized effective constraints, eligibility, coverage, material ranking, reference identity, context, cart and authorization. First-turn discovery and equivalent refinement can meet the same shopping requirement. A failed model field can coexist with a verified correction and a successful shopping step. Unobserved fields receive no semantic credit. Follow-ups use the order of verified rendered links and the actual selected SKU, including its switch fact. Names still refer to the named product. Conditional checks outside the script remain untested. A pilot completion alone is not proof of model fidelity.
+
+**Approval required.** No change to screened-message-v1 outbound data, store:false, project controls or processing approval. New local retention requires explicit owner approval of `public-six-v2` for synthetic N01 only. Do not use a personal shopping session. The loopback Guide can return a restricted projection while this diagnostic is enabled. It includes typed edits, intent, position and field, uncertainty, review outcome and corrected/rejected keys, and normalized effective search. A closed schema on both sides excludes source, mention, raw message, replies, tokens, cookies and proofs. The driver records order using known fixture SKUs, comparisons and assertion IDs. The ignored, write-exclusive attempt directory is local. Restrict Windows profile and directory permissions to the operator, exclude from sync, and keep only through owner review under the approved evidence policy. There is no automatic purge. A transport interruption can precede the evidence checkpoint. Never infer a pass from missing evidence.
+
+### Owner-only N01 procedure after separate approval
+
+Use two fresh private PowerShell 7 terminals in the repository root. No other operator. Keep the pinned .env.local, disabled defaults, project, verified funded ceiling and ledger. Reconfirm current credit, restricted key permissions, standard global processing, retention, free counting, effective ₹120/USD and the pinned schedule before 29 December 2026 00:00 IST. No new funding or guard. Stop on any discrepancy.
+
+**1. Driver terminal, before activation.** Inspect the inactive report and old N01 failure. Only after owner review of settled usage, zero holds, no transaction and no running operator, acknowledge it once by a new sidecar. Never remove or replace an existing file.
+
+```powershell
+$driver = @('--env-file=.env.local','--conditions=react-server','--import','tsx','tests/conversations/restricted.ts')
+$old = '3606405e-e80c-4ba6-b38d-d0a0195a8043'
+npm.cmd run evaluate -- report
+if ($LASTEXITCODE) { throw 'Ledger check failed' }
+Get-Content -Raw ".conversation-journal/attempts/$old/failed.json"
+```
+
+```powershell
+$env:GUIDE_OPERATORS_STOPPED = 'true'
+try {
+  if (!(Test-Path -LiteralPath ".conversation-journal/attempts/$old/reviewed.json")) {
+    node @driver --owner-reviewed-failure $old ([guid]::NewGuid().ToString())
+    if ($LASTEXITCODE) { throw 'Review stopped' }
+  }
+  Get-Content -Raw ".conversation-journal/attempts/$old/reviewed.json"
+} finally { Remove-Item Env:GUIDE_OPERATORS_STOPPED }
+```
+
+**2. Both terminals, after approval of this candidate, labels, privacy, retention and one N01 attempt.** Require at least ₹7.56 under every applicable ceiling. Six messages × two potentially billed generations × ₹0.63. Each reservation covers 4,000 input and 500 output tokens at the pinned rates, no regional uplift. At most 18 counts including transient retries. One normal generation per message gives ₹3.78 maximum on that path. The app retains 12/14/17 s deadlines. The 15 December read-only balance of ₹7.916410 leaves ₹0.356410 at worst. Recheck before launch.
+
+```powershell
+$env:GUIDE_MESSAGE_APPROVAL = 'screened-message-v1'
+$env:GUIDE_DIAGNOSTIC_APPROVAL = 'public-six-v2'
+$env:APPROVED_DIAGNOSTIC_MICRO_INR = '7560000'
+$env:APPROVED_CONVERSATION_CANDIDATE = 'shopping-conversations-v1/nova-catalog-v1/gpt-5.4-mini-2026-03-17/none/browser-v6/screened-message-v1/62c5408b1c04ae20307022ac5a7d2542c983866a4367baafb62a56cb7f2c5baa'
+$actual = node --import tsx -e "console.log(require('./tests/conversations/contract.ts').candidate)"
+if ($LASTEXITCODE -or $actual -ne $env:APPROVED_CONVERSATION_CANDIDATE) { throw 'Candidate mismatch' }
+git diff --quiet HEAD -- src catalog package-lock.json tests/conversations scripts
+if ($LASTEXITCODE) { throw 'Unexpected changes' }
+```
+
+**3. Operator terminal only.** This activates the local service. Never share the key or invitation.
+
+```powershell
+$env:OPENAI_API_KEY = Read-Host 'Restricted project key' -MaskInput
+try { npm.cmd run guide:browser -- --owner-approved }
+finally { Remove-Item Env:OPENAI_API_KEY -ErrorAction SilentlyContinue }
+```
+
+**4. Driver terminal only.** This single launch permits real processing after consent and private invite redemption. Keep the new UUID, let Playwright drive the six messages and enter nothing else. Expect an eligible gaming shortlist strictly below ₹4,000, second-card selection, switch answer, empty basket, a ₹2,800 inclusive replacement leaving Signal, then clarification with stale choices suspended. No add.
+
+```powershell
+$env:PW_CHANNEL = 'msedge'
+$attempt = [guid]::NewGuid().ToString()
+$attempt
+node @driver --owner-approved-live-pilot N01 $attempt
+```
+
+**5. Always stop.** Ctrl+C in the operator terminal. In the driver terminal run the following even after failure. For emergency shutdown use the stop command immediately. Check usage, per-step semantic evidence, holds, inactivity and provider billing. No automatic retry.
+
+```powershell
+npm.cmd run evaluate -- stop
+npm.cmd run evaluate -- report
+node --env-file=.env.local --conditions=react-server --import tsx scripts/usage-review.ts inspect
+Get-ChildItem -LiteralPath ".conversation-journal/attempts/$attempt" -Filter '*.json' |
+  ForEach-Object { Get-Content -LiteralPath $_.FullName -Raw }
+```
+
+Close both shells. Further live cases need independent owner approval and sufficient remaining budget. Prefer a purpose/weight mouse search, headphone exclusions versus preferences, an impossible constraint, and a revised requirement with stale confirmation rejection. Freeze independent oracle labels first. Compare models or reasoning effort only with a separately approved schedule, identical public cases and isolated fresh sessions, measuring raw meaning, corrections, safety, completion, latency and actual cost.
+
 ## M8.2E.3D · Restricted pilot recovery · 15 December 2026
 
-**Current owner runbook.** This section supersedes previous pilot launch commands and browser call counts. Earlier sections are retained as historical evidence. No payment, migration of the real ledger, financial adjustment, invitation or retry is authorized by this document.
+**Historical browser-v5 runbook.** See M8.2E.4B above for the current N01 procedure. No payment, migration of the real ledger, financial adjustment, invitation or retry is authorized by this document.
 
 ### A1–A4, Q1–Q2, Q5–Q6 · Provider reliability
 

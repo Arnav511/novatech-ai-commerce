@@ -3,6 +3,7 @@ import {join} from "node:path";
 import {z} from "zod";
 import {plan,requireSafe,type Metric,type Pilot,type StepStatus} from "./pilot";
 import {candidate} from "./contract";
+import {version,PilotFailure,type Assessment} from "./pilot-assessment";
 
 export type Audit={microINR:number;input:number;output:number;held:number;unresolved:number};
 export const root=".conversation-journal/attempts";
@@ -44,14 +45,14 @@ export function openAttempt(id:Pilot,attempt:string,initial:Audit,base=root) {
   }
   const dir=join(base,attempt);
   mkdirSync(dir); // O_EXCL equivalent for this identity, even across case IDs.
-  const meta={candidate,id,attempt,initial};
+  const meta={candidate,id,attempt,initial,measurement:version};
   const put=(key:string,data:object)=>save(join(dir,key+".json"),{...meta,...data,at:new Date().toISOString()});
   put("started",{status:"started"});
   let current:StepStatus={step:0},lastCompleted=0;
   const count=plan(id).length;
   return {
     observe:(step:StepStatus)=>{current=step;},
-    interpretation:(step:number,status:string)=>put("meaning-"+step,{step,status}),
+    interpretation:(step:number,status:string,assessment:Assessment,skus:string[])=>put("meaning-"+step,{step,status,assessment,skus}),
     record(metric:Metric,now:Audit,previous:Audit) {
       requireSafe(metric.turn===lastCompleted+1 && metric.turn===current.step);
       put("step-"+metric.turn,{...current,...metric,status:"passed",accounting:now,
@@ -71,7 +72,8 @@ export function openAttempt(id:Pilot,attempt:string,initial:Audit,base=root) {
         current.http?"validation-or-accounting":"prerequisite-or-transport";
       const outcomes=Array.from({length:count},(_,i)=>i<lastCompleted?"passed":!failedStep?"untested":
         i+1===failedStep?"failed":"blocked");
-      put("failed",{...current,lastCompleted,failedStep,status:"failed",classification,outcomes,final:final??null});
+      const assertion=error instanceof PilotFailure?error.assertion:undefined;
+      put("failed",{...current,lastCompleted,failedStep,status:"failed",classification,assertion,outcomes,final:final??null});
       return {id,attempt,failedStep,lastCompleted,classification,http:current.http,code:current.code};
     }
   };

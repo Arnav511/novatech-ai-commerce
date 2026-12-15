@@ -1,7 +1,7 @@
 import type {Interpretation,Packet} from "@/domain/guide-semantics";
 import type {Scenario} from "./contract";
 
-export const diagnosticApproval="public-six-v1";
+export {diagnosticApproval} from "@/domain/guide-diagnostic";
 export const empty:Interpretation={intent:"ambiguous",unresolved:false,changes:[],position:null,relation:null,
   field:null,amount:null,quantity:null,mention:null,attribute:null,other:null};
 export function edit(key:Interpretation["changes"][number]["key"],value:string,source:string,

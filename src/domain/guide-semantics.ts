@@ -6,7 +6,7 @@ import {allChoices,evidence} from "./shopping-intent";
 
 // A1–A4. A delta describes only the explicit edits. Never accept a model's
 // replacement context, product facts, tool call, owner, proof or approval.
-const keys=["category","purpose","max","min","color","connections","layout","switches",
+export const keys=["category","purpose","max","min","color","connections","layout","switches",
   "backlight","arrowKeys","quietClicks","weight","dpi","buttons","handedness","form",
   "microphone","anc","battery"] as const;
 const change=z.strictObject({
@@ -46,7 +46,7 @@ export function packet(message:string,c:Context) {
 export type Packet=NonNullable<ReturnType<typeof packet>>;
 
 const groups={keyboard:"keyboards",mouse:"mice",headphones:"headphones"};
-const purposes=new Set(["office","coding","programming","gaming","music","commuting","study","meetings","online","classes"]);
+export const purposes=new Set(["office","coding","programming","gaming","music","commuting","study","meetings","online","classes"]);
 export function applyChanges(c:Context,m:Interpretation,text:string):Search|undefined {
   if (m.unresolved || !m.changes.length) return;
   const category=m.changes.find(x=>x.key==="category");

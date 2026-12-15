@@ -2,6 +2,7 @@ import "server-only";
 import {z} from "zod";
 import {browserConfiguration,closed,guard,mini,schedule} from "@/services/assistant/campaign";
 import {privacyVersion} from "@/domain/guide-semantics";
+import {diagnosticApproval,type Evidence} from "@/domain/guide-diagnostic";
 import {responsesAdapter} from "@/services/assistant/responses";
 import {clock} from "@/services/assistant/meter";
 import {database} from "./db/connection";
@@ -26,7 +27,9 @@ export async function browserGuide(headers:Headers) {
   const permit={...policy,activation};
   await database().transaction(async tx=>guard(tx,permit,await clock(tx)));
   let digest:string|undefined;
-  const record=mock || env.GUIDE_DIAGNOSTIC_APPROVAL==="public-six-v1";
+  let evidence:Evidence|undefined;
+  const record=mock || env.GUIDE_DIAGNOSTIC_APPROVAL===diagnosticApproval && env.APPROVED_DIAGNOSTIC_MICRO_INR==="7560000";
   const provider=responsesAdapter(permit,key,transport,record?value=>{digest=value;}:undefined);
-  return {grant:{permit,inviteId},provider,diagnostic:()=>digest,mode:mock?"mock" as const:"live" as const};
+  return {grant:{permit,inviteId},provider,diagnostic:()=>digest,mode:mock?"mock" as const:"live" as const,
+    observe:record?(value?:Evidence)=>{evidence=value;}:undefined,evidence:()=>evidence};
 }

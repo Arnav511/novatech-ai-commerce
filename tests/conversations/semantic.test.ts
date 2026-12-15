@@ -160,3 +160,36 @@ test("Q5 failed interpretation blocks prior references, manual cart remains oper
     for (const e of expectations(s)) expect((await step(e)).failed).toEqual([]);
   },()=>examples[0][1]);
 });
+
+test("A1 Q6 imperfect semantic generation repaired before a single catalog search",async()=>{
+  await withShopper(async(_,say)=>{
+    const first=await say(examples[0][0]);
+    expect(first.generations).toBe(1);
+    expect(first.counts).toBe(1);
+    expect(first.context?.search).toMatchObject({category:"keyboard",keywords:["gaming"],max:"4000.00",maxInclusive:false});
+    expect(first.context?.refs).toEqual(["KB-SIGNAL","KB-BLUE"]);
+    expect(first.cart.revision).toBe("0");
+  },()=>({...empty,intent:"discover",changes:[edit("category","keyboard","keyboards"),edit("max","4000","4,000","lte")]}));
+});
+
+test("A1 A4 conflicting edits suspend prior results and revoke pending authority",async()=>{
+  const s:Scenario={...journey,steps:[journey.steps[0],
+    {event:"say",state:"review",message:"Review one KB-BLUE",sku:"KB-BLUE",quantity:1},
+    {event:"say",state:"clarify",message:"Could you keep it above 3100 but below 2800?"},
+    {event:"reconfirm",state:"blocked",error:"STALE"}]};
+  const inputs=[examples[0][1],{...empty,intent:"refine",changes:[edit("max","2800","2800","lt")]}];
+  await withShopper(async(step,say)=>{
+    for (const e of expectations(s)) {
+      const r=await step(e);
+      expect(r.failed,e.event).toEqual([]);
+      if (e.state==="clarify") {
+        expect(r.actual.order).toEqual([]);
+        expect(r.actual.draft).toBeUndefined();
+        expect(r.actual.focus).toBeUndefined();
+      }
+    }
+    const stale=await say("Add one of the first result");
+    expect(stale.cart.revision).toBe("0");
+    expect(stale.reply?.proposal).toBeUndefined();
+  },()=>inputs.shift()??empty);
+});

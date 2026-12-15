@@ -4,6 +4,7 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {expect,test,vi} from "vitest";
 import {openAttempt,original,reviewAttempt} from "../conversations/journal";
+import {PilotFailure,version} from "../conversations/pilot-assessment";
 import {providerId,requireTime,timedTurn} from "@/services/assistant/timing";
 
 vi.mock("server-only",()=>({}));
@@ -35,6 +36,14 @@ test("Q5 preserve a historical marker and record terminal failure before any lat
   const b=randomUUID();
   openAttempt("R01",b,initial,root).fail(Error("preflight"));
   expect(JSON.parse(readFileSync(join(root,b,"failed.json"),"utf8")).outcomes).toEqual(Array(6).fill("untested"));
+  reviewAttempt(b,randomUUID(),root);
+  const next=randomUUID(),diagnostic=openAttempt("N01",next,initial,root);
+  diagnostic.observe({step:1,http:200});
+  diagnostic.interpretation(1,"untested",{model:"untested",effective:"untested"},[]);
+  diagnostic.fail(new PilotFailure("meaning.effective.untested"),initial);
+  expect(JSON.parse(readFileSync(join(root,next,"failed.json"),"utf8"))).toMatchObject({
+    measurement:version,assertion:"meaning.effective.untested",failedStep:1,lastCompleted:0});
+  expect(JSON.parse(readFileSync(join(root,next,"meaning-1.json"),"utf8")).assessment.model).toBe("untested");
   expect(readFileSync(join(root,a,"failed.json"),"utf8")).toBe(saved);
 });
 test("Q5 deadline gates before count, reservation, dispatch and persistence",async()=>{

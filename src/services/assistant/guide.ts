@@ -7,7 +7,9 @@ import {contextSchema,decisionSchema,GuideError,invalid,limits,stale,timeout,tur
   type Candidate,type Context,type GuideResult,type TurnBody,type ToolCall,type Search} from "@/domain/assistant";
 import {describeChoice,familyOf,forgetChoice,questionField,selectedVariant,variantChoice} from "@/domain/guide-context";
 import {topic,type Topic} from "@/domain/guide-language";
-import {applyChanges,intent,packet,proposedCount,target,type Interpretation} from "@/domain/guide-semantics";
+import {intent,packet,proposedCount,target,type Interpretation} from "@/domain/guide-semantics";
+import {reviewSearch} from "@/domain/requirement-fidelity";
+import {diagnostic,type Evidence as DiagnosticEvidence} from "@/domain/guide-diagnostic";
 import {isReadOnlyReference,pointsAtChoice} from "@/domain/guide-selection";
 import {allChoices,askForMissing,cancels,inspectReference,resolveFragment,selectedQuantity,shoppingFrame,type Frame} from "@/domain/shopping-intent";
 import {interpret} from "@/domain/guide-intent";
@@ -284,12 +286,12 @@ const explanations:Record<string,string>={
 };
 
 export async function guideTurn(db:Database,auth:Auth,key:string,request:TurnBody,
-  provider:Adapter=fakeProvider(),network="local",monitor:Monitor={}):Promise<GuideResult> {
-  return timedTurn(monitor,deadline=>processTurn(db,auth,key,request,provider,network,deadline));
+  provider:Adapter=fakeProvider(),network="local",monitor:Monitor & {observe?:(e?:DiagnosticEvidence)=>void}={}):Promise<GuideResult> {
+  return timedTurn(monitor,deadline=>processTurn(db,auth,key,request,provider,network,deadline,monitor.observe));
 }
 
 async function processTurn(db:Database,auth:Auth,key:string,request:TurnBody,provider:Adapter,network:string,
-  deadline:AbortSignal):Promise<GuideResult> {
+  deadline:AbortSignal,observe?:(e?:DiagnosticEvidence)=>void):Promise<GuideResult> {
   const body=turnBody.parse(request);
   requireTime("commit");
   const paid=typeof provider!=="function";
@@ -391,6 +393,7 @@ async function processTurn(db:Database,auth:Auth,key:string,request:TurnBody,pro
           record("interpret",{status:parsed.success?200:422});
           if (!parsed.success) throw invalid();
           m=parsed.data;
+          observe?.(diagnostic(m,prior.search));
         }
         if (!m || m.unresolved || m.intent==="ambiguous") {
           suspended=true;
@@ -398,8 +401,10 @@ async function processTurn(db:Database,auth:Auth,key:string,request:TurnBody,pro
         } else if (m.changes.length || ["discover","refine","correct_requirements"].includes(m.intent)) {
           const resolves=!prior.unresolved || m.intent==="correct_requirements" ||
             (m.intent==="discover" && m.changes.some(change=>change.key==="category"));
-          const search=resolves && ["discover","refine","correct_requirements","negate"].includes(m.intent)?
-            applyChanges(prior,m,text):undefined;
+          const review=resolves && ["discover","refine","correct_requirements","negate"].includes(m.intent)?
+            reviewSearch(prior,m,text):{corrected:[],rejected:m.changes.map(e=>e.key),search:undefined};
+          observe?.(diagnostic(m,prior.search,review));
+          const search=review.search;
           if (!search) {suspended=true;reason="requirements";}
           else next={search,call:{name:"search_products",args:search}};
         } else if (m.intent==="read_cart") {

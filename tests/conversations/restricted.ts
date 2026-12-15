@@ -12,6 +12,7 @@ import {candidate} from "./contract";
 import {ceiling,pilot,pilots,requireSafe,type Pilot} from "./pilot";
 import {pilotSnapshot} from "./accounting";
 import {openAttempt,reviewAttempt} from "./journal";
+import {check as assertPilot} from "./pilot-assessment";
 
 async function main() {
   const env=process.env;
@@ -29,9 +30,9 @@ async function main() {
     const funded=Number(env.AI_FUNDED_PAISE);
     async function check(required:number,live=true) {
       const {row,audit}=await snapshot();
-      requireSafe(row.pinned===live && audit.unresolved===0 && +row.holds===0 && row.dev!==null &&
+      assertPilot(row.pinned===live && audit.unresolved===0 && +row.holds===0 && row.dev!==null &&
         +row.dev+required<=10000000 && +row.lifetime===audit.microINR && +row.lifetime>=8485110 &&
-        +row.lifetime+required<=Math.min(900000000,funded*10000) && +row.day+required<=150000000);
+        +row.lifetime+required<=Math.min(900000000,funded*10000) && +row.day+required<=150000000,"accounting.guard");
       return audit;
     }
     if (command==="--owner-reviewed-failure") {
@@ -72,11 +73,11 @@ async function main() {
           beforeMessage:async()=>{
             await wait(16000);
             const fresh=await check(1260000);
-            requireSafe(fresh.microINR===previous.microINR);
+            assertPilot(fresh.microINR===previous.microINR,"accounting.unrelatedUsage");
           },record:async metric=>{
             const now=await check(0);
             const estimate=now.microINR-previous.microINR;
-            requireSafe(estimate>=0 && estimate<=1260000 && now.microINR-initial.microINR<=ceiling(id));
+            assertPilot(estimate>=0 && estimate<=1260000 && now.microINR-initial.microINR<=ceiling(id),"accounting.ceiling");
             journal.record(metric,now,previous);
             previous=now;
           }});

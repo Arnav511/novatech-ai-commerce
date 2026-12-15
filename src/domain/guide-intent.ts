@@ -1,8 +1,8 @@
 import {emptySearch,searchSchema,type Condition,type Context,type Search,type ToolCall} from "./assistant";
 
 // Only recognized vocabulary survives transient parsing. Never persist free-form keywords.
-const categories={keyboard:"keyboard",keyboards:"keyboard",mouse:"mouse",mice:"mouse",headphones:"headphones",headset:"headphones"} as const;
-const terms:Record<string,[string,...string[]]>={
+export const categories={keyboard:"keyboard",keyboards:"keyboard",mouse:"mouse",mice:"mouse",headphones:"headphones",headset:"headphones"} as const;
+export const terms:Record<string,[string,...string[]]>={
   wireless:["connections","Bluetooth","receiver"],wired:["connections","USB","3.5mm"],
   bluetooth:["connections","Bluetooth"],usb:["connections","USB"],receiver:["connections","receiver"],
   mic:["microphone","true"],microphone:["microphone","true"],anc:["anc","true"],
