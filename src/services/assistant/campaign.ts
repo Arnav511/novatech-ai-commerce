@@ -1,6 +1,6 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
-import { and, eq, ne } from "drizzle-orm";
+import { and, eq, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { GuideError } from "@/domain/assistant";
 import type { Database } from "@/server/db/connection";
@@ -52,20 +52,22 @@ export function validatePolicy(p:Policy, now:number) {
     now<schedule.from || now>=schedule.until || !Number.isSafeInteger(p.fx) || p.fx<=0 ||
     !Number.isSafeInteger(p.funded) || p.funded<=0) throw closed();
 }
-export function rateId(p:Policy) {
+export function rateId(p:Pick<Policy,"version"|"fx">) {
   return p.version+"-fx"+p.fx;
 }
-export function microInr(p:Policy,input:number,output:number,cached=0) {
+export function microInr(p:Pick<Policy,"fx">,input:number,output:number,cached=0) {
   const units=BigInt(input-cached)*schedule.input+BigInt(cached)*schedule.cached+BigInt(output)*schedule.output;
   return (units*BigInt(p.fx)+99999n)/100000n;
 }
+// The immutable incident is still visible in reports after its reviewed disposition.
+const unresolved=sql`not exists (select 1 from usage_resolution r where r.usage_id=${usage.id})`;
 export async function activate(db:Database,policy:Policy):Promise<Permit> {
   validatePolicy(policy,Date.now());
   return db.transaction(async tx=>{
     const [row]=await tx.select().from(campaign).for("update");
     if (!row || row.activation || row.ledgerId!==policy.ledger) throw closed();
     const [outstanding]=await tx.select({id:usage.id}).from(usage)
-      .where(and(eq(usage.simulated,false),ne(usage.status,"settled"))).limit(1);
+      .where(and(eq(usage.simulated,false),ne(usage.status,"settled"),unresolved)).limit(1);
     if (outstanding) throw closed();
     const activation=randomUUID();
     await tx.update(campaign).set({activation}).where(eq(campaign.ledgerId,policy.ledger));
@@ -82,6 +84,6 @@ export async function guard(tx:Tx,p:Permit,now:number) {
   if (row?.activation!==p.activation || !p.activation) throw closed();
   // An unpriced generation must also stop an already-running browser server.
   const [unknown]=await tx.select({id:usage.id}).from(usage)
-    .where(and(eq(usage.simulated,false),eq(usage.status,"uncertain"))).limit(1);
+    .where(and(eq(usage.simulated,false),eq(usage.status,"uncertain"),unresolved)).limit(1);
   if (unknown) throw closed();
 }

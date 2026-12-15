@@ -20,7 +20,9 @@ function fact(sku:string,key:string) {
   return names[key]+" "+(Array.isArray(x)?[...x].sort().join(" / "):typeof x==="boolean"?(x?"yes":"no"):String(x));
 }
 const cents=(s:string)=>Number(s.replaceAll(",","").replace(".",""));
-export function score(e:Expected,o:Observation) {
+// Historical v1 defaults remain reproducible. Browser v5 requires the same
+// transient count recovery without the obsolete second generation.
+export function score(e:Expected,o:Observation,route:"v4"|"v5"="v4") {
   const a=o.reply,p=a?.proposal,ctx=o.context,lines=o.cart.lines;
   const ids=a?.products.map(x=>x.sku)??[],kind=a?.kind,focus=ctx?.focus;
   const text=a?.text.replaceAll(",","")??"";
@@ -42,7 +44,7 @@ export function score(e:Expected,o:Observation) {
   if (e.error) check(e.state==="failure"?"provider.failure":"authorization.rejection",o.error===e.error);
   else if (e.state!=="blocked") check("routing.completed",!o.error);
   if (e.event==="foreign") check("authorization.foreign",["ACCESS","PROOF","STALE"].includes(o.error??""));
-  if (e.event==="retryCount") check("provider.retry",o.counts===3 && o.generations===2);
+  if (e.event==="retryCount") check("provider.retry",route==="v5"?o.counts===2 && o.generations===1:o.counts===3 && o.generations===2);
   if (e.event==="expireReview") check("authorization.expiry",o.grant?.state==="expired");
   if (e.state==="canceled") check("authorization.cancel",e.event==="cancel"?
     kind==="canceled" && o.grant?.state==="canceled":kind==="clarify" && /cancel|unchanged/i.test(text) && !ctx?.draft);

@@ -183,7 +183,7 @@ export async function withShopper<T>(run:(step:(e:Expected)=>Promise<Measured>,
     }
     return await run(async e=>{
       const o=await observe(e);
-      return {...score(e,o),assessment:assess(e,o,o.probe),probe:o.probe,requestBytes:o.bytes};
+      return {...score(e,o,"v5"),assessment:assess(e,o,o.probe),probe:o.probe,requestBytes:o.bytes};
     },message=>observe({event:"say",message}));
   } finally {
     for (const digest of guests) await pool.query("delete from guest where token_digest=$1",[digest]);

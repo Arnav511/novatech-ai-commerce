@@ -274,6 +274,23 @@ export const usage = pgTable("usage", {
     (${t.status}='settled' and ${t.billedMicro} is not null and ${t.billedMicro} between 0 and ${t.reservedMicro}))`),
 ]);
 
+// D7/Q5. Original usage and reservation links remain immutable during reconciliation.
+export const resolutions=pgTable("usage_resolution",{
+  id:id(), usageId:uuid("usage_id").notNull().references(()=>usage.id),
+  method:text("method").notNull(),evidence:char("evidence_sha256",{length:64}).notNull().unique(),
+  previous:bigint("previous_micro",{mode:"bigint"}),accounted:units("accounted_micro"),
+  input:integer("input_tokens"),cached:integer("cached_tokens"),output:integer("output_tokens"),
+  createdAt:instant("created_at").defaultNow(),
+},t=>[
+  unique("resolution_method").on(t.usageId,t.method),
+  check("resolution_valid",sql`${t.evidence} ~ '^[a-f0-9]{64}$' and ${t.accounted}>=0 and
+    (${t.previous} is null or ${t.previous}>=${t.accounted}) and
+    ((${t.method}='maximum' and ${t.previous} is null and ${t.accounted}>0 and
+       ${t.input} is null and ${t.output} is null and ${t.cached} is null) or
+     (${t.method}='verified' and ${t.input} is not null and ${t.cached} is not null and ${t.output} is not null
+       and ${t.input} between 1 and 4000 and ${t.output} between 0 and 500 and ${t.cached} between 0 and ${t.input}))`),
+]);
+
 export const buckets = pgTable("bucket", {
   id:id().defaultRandom(),
   scope:text("scope").notNull(),

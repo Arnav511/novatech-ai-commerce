@@ -28,6 +28,7 @@ function setCookie(response:NextResponse,token:string,expires:Date) {
 }
 type Action="status"|"redeem"|"end"|"reset"|"turn"|"decision"|"recovery";
 export async function assistantRequest(req:NextRequest,action:Action,id?:string) {
+  const requestId=randomUUID();
   try {
     if (req.nextUrl.search) throw new GuideError("QUERY",400,"Use the Guide panel.");
     const browser=await browserGuide(req.headers);
@@ -69,9 +70,11 @@ export async function assistantRequest(req:NextRequest,action:Action,id?:string)
     }
     if (action==="turn" || action==="decision") {
       const key=z.uuid().parse(req.headers.get("idempotency-key"));
-      const result=action==="turn"?await guideTurn(db,auth,key,turnBody.parse(body),browser?.provider,network):
+      const result=action==="turn"?await guideTurn(db,auth,key,turnBody.parse(body),browser?.provider,network,
+        {external:req.signal,applicationRequestId:mode==="live"?requestId:undefined}):
         await decide(db,auth,z.uuid().parse(id),key,decisionBody.parse(body));
       const response=ok({...result,simulated:mode!=="live",semanticDigest:browser?.diagnostic()});
+      response.headers.set("x-guide-request-id",requestId);
       if (result.mutation) response.cookies.set(cookieName,guest,{path:"/",httpOnly:true,secure,sameSite:"lax",
         expires:new Date(result.mutation.cart.expiresAt)});
       return response;
@@ -88,7 +91,6 @@ export async function assistantRequest(req:NextRequest,action:Action,id?:string)
       error instanceof CartError?new GuideError(error.code,error.status,error.message):
       error instanceof z.ZodError ?new GuideError("INVALID",422,"Check your invitation or message and try again."):unavailable();
     if (action==="status" && problem.code==="DISABLED") return ok({enabled:false});
-    const requestId=randomUUID();
     if (problem.status>=500) console.warn("guide",requestId,problem.code);
     return NextResponse.json({requestId,code:problem.code,message:problem.message},{status:problem.status,headers});
   }

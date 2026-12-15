@@ -1,3 +1,4 @@
+import {z} from "zod";
 import type {Page} from "@playwright/test";
 import type {GuideResult} from "@/domain/assistant";
 import type {CartView} from "@/domain/cart";
@@ -11,6 +12,7 @@ export const pilots=["R01","C01","C04","N01"] as const;
 export type Pilot=typeof pilots[number];
 export const plan=(id:Pilot)=>expectations(id==="N01"?journey:development.find(s=>s.id===id)!);
 export const ceiling=(id:Pilot)=>plan(id).filter(e=>e.event==="say").length*2*630000;
+export type StepStatus={step:number;http?:number;code?:string;applicationRequestId?:string};
 export type Metric={interpretation?:"passed"|"failed"|"untested";turn:number;ms:number;kind:string;skus:string[];revision:string;subtotal:string};
 export function requireSafe(ok:unknown):asserts ok {
   if (!ok) throw Error("Stop and reconcile pilot");
@@ -19,6 +21,7 @@ export function requireSafe(ok:unknown):asserts ok {
 // Drive only a fresh browser context where the operator personally accepted
 // processing and redeemed the one-time invitation. No API tokens or proofs on disk.
 export async function pilot(page:Page,id:Pilot,options:{
+  observe?:(status:StepStatus)=>void;
   interpretation?:(turn:number,status:NonNullable<Metric["interpretation"]>)=>void;
   mode:"mock"|"live";beforeMessage:()=>Promise<void>;record:(metric:Metric)=>Promise<void>;
 }) {
@@ -42,6 +45,7 @@ export async function pilot(page:Page,id:Pilot,options:{
   requireSafe(await gate()===null && (await read()).revision==="0");
   let review=false,index=0;
   for (const e of plan(id)) {
+    options.observe?.({step:index+1});
     if (e.message) await options.beforeMessage();
     await gate();
     const start=performance.now();
@@ -58,7 +62,18 @@ export async function pilot(page:Page,id:Pilot,options:{
       await input.press("Enter");
     }
     const result=await response;
-    requireSafe(result.ok());
+    const status:StepStatus={step:index+1,http:result.status()};
+    if (!result.ok()) {
+      const body=await result.json().catch(()=>null);
+      const error=z.object({requestId:z.uuid(),code:z.enum(["TIMEOUT","INVALID","UNAVAILABLE","DISABLED","RATE",
+        "BILLING","SIZE","BUSY","STALE","ACCESS","LIMIT","STOCK","PROOF","CANCELED"])}).safeParse(body);
+      if (error.success) Object.assign(status,{code:error.data.code,applicationRequestId:error.data.requestId});
+      options.observe?.(status);
+      throw Error("Guide HTTP failure");
+    }
+    const reference=z.uuid().safeParse(result.headers()["x-guide-request-id"]);
+    if (reference.success) status.applicationRequestId=reference.data;
+    options.observe?.(status);
     const a:GuideResult & {semanticDigest?:string}=await result.json();
     const label=id==="N01"?examples[index]?.[1]:undefined;
     const interpretation=!label?undefined:!a.semanticDigest?"untested":

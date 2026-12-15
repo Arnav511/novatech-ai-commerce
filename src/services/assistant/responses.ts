@@ -4,6 +4,7 @@ import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import { decisionSchema, GuideError, invalid, limits, timeout, toolCall } from "@/domain/assistant";
 import type { Permit } from "./campaign";
+import {providerId,record,requireTime,timer} from "./timing";
 import {semanticDigest} from "./semantic-digest";
 import {intent as interpretation,privacyVersion,privateText} from "@/domain/guide-semantics";
 import {meaning} from "@/domain/guide-language";
@@ -73,8 +74,21 @@ export function responsesAdapter(permit:Permit,key:string,transport:typeof fetch
         if (!create && path!=="https://api.openai.com/v1/responses/input_tokens") throw unavailable();
         await check();
         signal.throwIfAborted();
-        if (create) {sent=true;dispatched();}
-        return transport(url,{...init,redirect:"error"});
+        requireTime(create?"dispatch":"count");
+        const end=timer(create?"generation":"count");
+        if (create) {sent=true;dispatched();record("dispatch");}
+        // If fetch ignores cancellation, record elapsed time at the local cutoff.
+        let recorded=false;
+        const interrupted=()=>{recorded=true;end();};
+        signal.addEventListener("abort",interrupted,{once:true});
+        let res:Response|undefined;
+        try {
+          res=await transport(url,{...init,redirect:"error"});
+          return res;
+        } finally {
+          signal.removeEventListener("abort",interrupted);
+          if (!recorded) end({status:res?.status,providerRequestId:providerId(res?.headers.get("x-request-id"),"request")});
+        }
       },
     });
     if (input.evidence && !input.callId) throw invalid();
@@ -91,13 +105,16 @@ export function responsesAdapter(permit:Permit,key:string,transport:typeof fetch
         throw new GuideError("SIZE",422,"Input count unavailable or too large. Simplify the request.");
       }
       const response=await client.responses.create(body,options);
-      const decoded=decode(response,input,counter.input_tokens,permit);
+      const validated=timer("validate");
+      const decoded=(()=>{try {return decode(response,input,counter.input_tokens,permit);}
+        finally {validated({providerResponseId:providerId(response.id,"response")});}})();
       if (input.semantic && onSemanticDigest && decoded.output)
         onSemanticDigest(semanticDigest(interpretation.parse(decoded.output)));
       return decoded;
     } catch (error) {
       if (signal.aborted || error instanceof OpenAI.APIConnectionTimeoutError) throw timeout();
       if (error instanceof GuideError) throw error;
+      if (error instanceof Error && error.cause instanceof GuideError) throw error.cause;
       if (error instanceof OpenAI.APIError) {
         const billing=["insufficient_quota","billing_hard_limit_reached"].includes(error.code??"") || error.status===402;
         if (billing) throw new GuideError("BILLING",503,"Check the project billing and limits.");

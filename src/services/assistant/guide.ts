@@ -1,4 +1,5 @@
 import "server-only";
+import {timedTurn,timer,record,requireTime,type Monitor} from "./timing";
 import {isDeepStrictEqual} from "node:util";
 import {and,eq,sql} from "drizzle-orm";
 import {z} from "zod";
@@ -76,6 +77,7 @@ async function start(db:Database,auth:Auth,key:string,body:TurnBody,network:stri
 }
 
 async function verify(tx:Tx,auth:Auth,id:string,state="pending") {
+  requireTime("commit");
   const access=await active(tx,auth);
   const [row]=await tx.select().from(turns).where(and(eq(turns.id,id),eq(turns.sessionId,access.id))).for("update");
   if (!row || row.state!==state || +row.expiresAt<=access.now) throw stale();
@@ -87,10 +89,13 @@ async function dispatch(db:Database,auth:Auth,id:string,provider:Adapter,input:I
   const live=typeof provider==="function"?undefined:provider;
   if (!live) checkSize(JSON.stringify(payload(input)));
   if (signal.aborted) throw timeout();
+  requireTime("reserve");
+  const reserved=timer("reserve");
   const usageId=await db.transaction(async tx=>{
     const access=await verify(tx,auth,id);
     return reserve(tx,id,attempt,access.role,live?.permit??syntheticRates);
   });
+  reserved({usageId,attempt});
   // A provider never owns a database connection. Timeouts leave the full hold in place.
   let sent=!live;
   const check=()=>db.transaction(async tx=>{
@@ -104,14 +109,20 @@ async function dispatch(db:Database,auth:Auth,id:string,provider:Adapter,input:I
   try {
     if (signal.aborted) throw timeout();
     signal.addEventListener("abort",abort,{once:true});
+    requireTime("count");
     const request=typeof provider==="function" ? provider(structuredClone(input),signal) :
       provider.request(structuredClone(input),signal,check,()=>{sent=true;});
     const reply=await Promise.race([request,deadline]);
+    const settled=timer("settle");
     if (!await settle(db,usageId,sent?reply.usage:"undispatched",live?.permit)) throw unavailable();
+    settled({usageId,attempt});
+    requireTime("commit");
     if (live && !reply.retryable && (!sent || !reply.output)) throw invalid();
     return reply;
   } catch (error) {
+    const ended=timer("settle");
     await settle(db,usageId,sent?undefined:"undispatched",live?.permit);
+    ended({usageId,attempt});
     if (live && error instanceof GuideError) throw error;
     throw error instanceof GuideError && error.code==="TIMEOUT"?timeout():unavailable();
   } finally {signal.removeEventListener("abort",abort);}
@@ -136,7 +147,10 @@ async function run(db:Database,auth:Auth,id:string,provider:Adapter,search:Searc
     if (!intent || ++tools>limits.tools) throw invalid();
     await db.transaction(tx=>verify(tx,auth,id));
     callId=reply.callId;
-    evidence=await execute(db,auth.guest,search,intent,reply.output);
+    evidence=await execute(db,auth.guest,search,intent,reply.output).finally(timer("catalog"));
+    // Browser reads need no model echo. Re-read and compare the decision below.
+    // Retain the quote handshake and the historical evaluation protocol.
+    if (auth.browser && intent.name!=="propose_add") return evidence;
   }
   throw unavailable();
 }
@@ -161,7 +175,7 @@ async function conversation(db:Database,auth:Auth,row:Turn,body:TurnBody,previou
       const access=await verify(tx,auth,row.id);
       if (context.draft && context.draft.until<=access.now) throw stale();
       await tx.update(turns).set({state:"done",result:{dialogue:reason},context}).where(eq(turns.id,row.id));
-    });
+    }).finally(timer("persist"));
     return conversationalReply(row,context,reason,typeof provider!=="function");
   };
   if (!frame && !local) return finish("cancel");
@@ -191,9 +205,9 @@ async function conversation(db:Database,auth:Auth,row:Turn,body:TurnBody,previou
     until:previous.draft?.until??Math.min(+row.createdAt+300000,+row.expiresAt,previous.resultsUntil??Infinity),...fields};
   if (!fields.target || !fields.quantity) return finish("missing");
   const call={name:"propose_add" as const,args:{sku:fields.target,quantity:fields.quantity}};
-  const {terms}=await execute(db,auth.guest,context.search,call,call);
+  const {terms}=await execute(db,auth.guest,context.search,call,call).finally(timer("catalog"));
   if (!terms) throw invalid();
-  return {...await issue(db,auth,row,body,context,revision,terms),simulated:typeof provider==="function"};
+  return {...await issue(db,auth,row,body,context,revision,terms).finally(timer("persist")),simulated:typeof provider==="function"};
 }
 
 const focusOutcome=z.enum(["selected","ambiguous","stale"]);
@@ -207,7 +221,7 @@ async function focusReply(db:Database,auth:Auth,row:Turn,prior:Context,sku:strin
   let outcome=replay??(sku?"selected":"ambiguous");
   let product:Candidate|undefined,comparison:Candidate|undefined;
   if (outcome==="selected") {
-    const {products:models,alternatives}=await eligible(db,prior.search,undefined,60);
+    const {products:models,alternatives}=await eligible(db,prior.search,undefined,60).finally(timer("catalog"));
     const current=[...models,...alternatives];
     const unchanged=shown.length===prior.refs.length && shown.every((term,i)=>
       term.sku===prior.refs[i] && current.some(c=>c.sku===term.sku && isDeepStrictEqual(reference(c),term)));
@@ -235,7 +249,7 @@ async function focusReply(db:Database,auth:Auth,row:Turn,prior:Context,sku:strin
     if (context.resultsUntil && context.resultsUntil<=access.now) throw stale();
     if (!replay) await tx.update(turns).set({state:"done",context:contextSchema.parse(context),
       result:{focusOutcome:outcome,field,other}}).where(eq(turns.id,row.id));
-  });
+  }).finally(timer("persist"));
   const selected=allChoices(prior).find(t=>t.sku===product?.sku);
   const index=selected?shown.findIndex(t=>t.product===selected.product):-1;
   const position=index<0?undefined:index+1;
@@ -270,13 +284,18 @@ const explanations:Record<string,string>={
 };
 
 export async function guideTurn(db:Database,auth:Auth,key:string,request:TurnBody,
-  provider:Adapter=fakeProvider(),network="local"):Promise<GuideResult> {
+  provider:Adapter=fakeProvider(),network="local",monitor:Monitor={}):Promise<GuideResult> {
+  return timedTurn(monitor,deadline=>processTurn(db,auth,key,request,provider,network,deadline));
+}
+
+async function processTurn(db:Database,auth:Auth,key:string,request:TurnBody,provider:Adapter,network:string,
+  deadline:AbortSignal):Promise<GuideResult> {
   const body=turnBody.parse(request);
-  const deadline=AbortSignal.timeout(12000);
+  requireTime("commit");
   const paid=typeof provider!=="function";
   if (auth.browser && (!paid || provider.permit!==auth.browser.permit)) throw closed();
   const evaluation=paid && !auth.browser;
-  const admission=await start(db,auth,z.uuid().parse(key),body,network,evaluation);
+  const admission=await start(db,auth,z.uuid().parse(key),body,network,evaluation).finally(timer("admission"));
   if (admission.recovered) return {...admission.recovered,simulated:!paid};
   const {row,replay,context}=admission;
   try {
@@ -293,12 +312,15 @@ export async function guideTurn(db:Database,auth:Auth,key:string,request:TurnBod
       const family=context && !action.direct && action.byReference && familyOf(body.message,context);
       if (family) return await conversation(db,auth,row,body,context!,admission.revision,provider,deadline,undefined,
         {target:null,quantity:action.args.quantity,family});
-      if (action.direct) return {...await issue(db,auth,row,body,previous,admission.revision),simulated:!paid};
+      if (action.direct) return {...await issue(db,auth,row,body,previous,admission.revision).finally(timer("persist")),simulated:!paid};
       const proposal=await run(db,auth,row.id,provider,previous.search,{name:"propose_add",args:action.args},deadline);
       if (!proposal.terms) throw invalid();
-      return {...await issue(db,auth,row,body,previous,admission.revision,proposal.terms),simulated:!paid};
+      return {...await issue(db,auth,row,body,previous,admission.revision,proposal.terms).finally(timer("persist")),simulated:!paid};
     }
+    const interpretedAt=timer("interpret");
     let next=interpret(body.message,context);
+    if (next.call) record("screen",{status:204}); // Only typed arguments leave this path.
+    interpretedAt();
     let interpreted=false;
     let suspended=context?.unresolved??false;
     let reason:string|undefined;
@@ -354,7 +376,9 @@ export async function guideTurn(db:Database,auth:Auth,key:string,request:TurnBod
 
       if (!next.call) {
         interpreted=true;
+        const screened=timer("screen");
         const input=packet(text,prior);
+        screened({status:input?200:422});
         let m:Interpretation|undefined;
         if (input) {
           let reply;
@@ -364,6 +388,7 @@ export async function guideTurn(db:Database,auth:Auth,key:string,request:TurnBod
           }
           if (!reply || reply.retryable) throw unavailable();
           const parsed=intent.safeParse(reply.output);
+          record("interpret",{status:parsed.success?200:422});
           if (!parsed.success) throw invalid();
           m=parsed.data;
         }
@@ -423,8 +448,8 @@ export async function guideTurn(db:Database,auth:Auth,key:string,request:TurnBod
       (await run(db,auth,row.id,provider,search,call,deadline)).decision;
     // Resolve facts again after the provider wait, including on response-loss recovery.
     await db.transaction(tx=>verify(tx,auth,row.id,replay?"done":"pending"));
-    const current=call?await execute(db,auth.guest,search,call,call):{...question,text:clarification(body.message,context?.refs??[])};
-    const decision=planned??current.decision;
+    const current=call?await execute(db,auth.guest,search,call,call).finally(timer("catalog")):{...question,text:clarification(body.message,context?.refs??[])};
+    const decision=decisionSchema.parse(planned??current.decision);
     if (!isDeepStrictEqual(current.decision,decision)) throw stale();
     const listing=call?.name==="search_products" || call?.name==="get_variant";
     const refs=listing?decision.skus:context?.refs??[];
@@ -435,13 +460,14 @@ export async function guideTurn(db:Database,auth:Auth,key:string,request:TurnBod
     await db.transaction(async tx=>{
       await verify(tx,auth,row.id,replay?"done":"pending");
       if (!replay) {
+        requireTime("commit");
         await tx.update(turns).set({state:"done",result:{decision,call,reason},context:snapshot}).where(eq(turns.id,row.id));
       }
-    });
+    }).finally(timer("persist"));
     return {turnId:row.id,kind:decision.kind,products:current.products,text:reason?explanations[reason]:current.text,simulated:!paid,
       expiresAt:row.expiresAt.toISOString(),summary:summarize(snapshot)};
   } catch (error) {
-    if (!replay) await db.update(turns).set({state:"failed"}).where(and(eq(turns.id,row.id),eq(turns.state,"pending")));
+    if (!replay) await db.update(turns).set({state:"failed"}).where(and(eq(turns.id,row.id),eq(turns.state,"pending"))).finally(timer("persist"));
     throw error;
   }
 }

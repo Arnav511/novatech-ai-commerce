@@ -13,6 +13,7 @@ import type {Database} from "@/server/db/connection";
 import {mac,validToken} from "@/server/security/guest";
 import {cartService,commitChange,replay,snapshot,type Owner} from "@/services/cart";
 import {active,type Auth} from "./access";
+import {requireTime} from "./timing";
 import {clock,type Tx} from "./meter";
 import {quote} from "./tools";
 
@@ -121,6 +122,7 @@ export async function issue(db:Database,auth:Auth,row:Turn,body:TurnBody,context
     if (review && !isDeepStrictEqual(review,t)) throw changed();
     const now=await clock(tx);
     if (draft && draft.until<=now) throw elapsed();
+    requireTime("commit");
     if (now-Number(turn.createdAt)>=14000 || now>=+access.expiresAt || now>=+turn.expiresAt) throw timeout();
     const fields={id:randomUUID(),turnId:turn.id,cartId:owner.cartId,variantId:t.variantId,sku:t.sku,
       quantity:t.quantity,pricePaise:t.pricePaise,stock:t.stock,cartRevision:revision,skuRevision:t.skuRevision,

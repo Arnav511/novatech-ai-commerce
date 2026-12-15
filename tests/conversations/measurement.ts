@@ -9,7 +9,7 @@ const status=(ok:boolean):Status=>ok?"passed":"failed";
 // Exact regression remains independently enforced by v1. Task acceptance does
 // not depend on tool spelling or on the order of unrelated eligible cards.
 export function assess(e:Expected,o:Observation,p:Probe) {
-  const exact=score(e,o);
+  const exact=score(e,o,"v5");
   const a=o.reply;
   const checks:Record<string,Status>={};
   const outputs=[...exact.actual.ids,...a?.proposal?[a.proposal.sku]:[]];

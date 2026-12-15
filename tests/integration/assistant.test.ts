@@ -10,7 +10,10 @@ import {connect,localTarget} from "@/server/db/connection";
 import {mac} from "@/server/security/guest";
 import {cartService} from "@/services/cart";
 import {publish} from "@/services/catalog";
-import {active,cleanup,createInvite,redeem,reset,revoke,type Auth} from "@/services/assistant/access";
+import {pilotSnapshot} from "../conversations/accounting";
+import {reconcile} from "@/services/assistant/reconcile";
+import type {Monitor} from "@/services/assistant/timing";
+import {active,latest,cleanup,createInvite,redeem,reset,revoke,type Auth} from "@/services/assistant/access";
 import {guideTurn} from "@/services/assistant/guide";
 import {decide,lookupAddition} from "@/services/assistant/actions";
 import * as meter from "@/services/assistant/meter";
@@ -64,6 +67,7 @@ beforeAll(async()=>{
   const actions=await readFile("drizzle/0003_guide_authorization.sql","utf8");
   await pool.query(actions.replace(/"public"\.(?="turn"|"authorization")/g,schema+"."));
   await pool.query(await readFile("drizzle/0004_provider_readiness.sql","utf8"));
+  await pool.query((await readFile("drizzle/0005_usage_resolution.sql","utf8")).replaceAll('"public".',schema+'.'));
   await pool.query("insert into provider_campaign(ledger_id) values($1)",[ledger]);
   await publish(db,six);
 },30000);
@@ -622,6 +626,145 @@ test("M8.2D A3 A4 Q1 Q5 live grant binds tester, session, operation and emergenc
       proof:grant.proof,expected:grant.expected})).rejects.toMatchObject({code:"DISABLED"});
     expect((await service.read(token)).count).toBe(1);
   } finally {await disable(db,permit);}
+});
+
+test("Q5 inactive, atomic and idempotent uncertain accounting with a later verified adjustment",async()=>{
+  const permit=await activate(db,policy);
+  const auth=await join(),access=await db.transaction(tx=>active(tx,auth));
+  const {rows:[turn]}=await pool.query("insert into turn(session_id,request_key,input_mac,state,expires_at) values($1,$2,$3,'failed',now()) returning id",
+    [access.id,randomUUID(),randomBytes(32)]);
+  const before=async()=> (await pool.query("select scope,used_units,held_units from bucket where scope in ('paid-development','paid-day','paid-lifetime') and window_end>now() order by scope")).rows;
+  const hold=(i:number)=>db.transaction(tx=>reserve(tx,turn.id,i,"tester",permit));
+  const a=await hold(1),b=await hold(2);
+  await settle(db,a,undefined,permit);
+  const maximum={ledger,id:randomUUID(),usageId:a,approved:true,stopped:true,method:"maximum",evidence:randomBytes(32).toString("hex")};
+  await expect(reconcile(db,maximum)).rejects.toThrow(); // active
+  await disable(db,permit);
+  await expect(reconcile(db,maximum)).rejects.toThrow(); // second request still in flight
+  await settle(db,b,undefined,permit);
+  const prior=await before();
+  expect(prior).toHaveLength(3);
+  await expect(reconcile(db,{...maximum,approved:false})).rejects.toThrow();
+  await expect(reconcile(db,{...maximum,stopped:false})).rejects.toThrow();
+  const [r1,r2]=await Promise.all([reconcile(db,maximum),reconcile(db,maximum)]);
+  expect([r1.replay,r2.replay].sort()).toEqual([false,true]);
+  expect(r1.record).toMatchObject({input:null,output:null,cached:null,accounted:630000n,previous:null});
+  await expect(reconcile(db,{...maximum,id:randomUUID()})).rejects.toThrow();
+  await expect(reconcile(db,{...maximum,evidence:randomBytes(32).toString("hex")})).rejects.toThrow();
+  const snapshot=async()=>{
+    const client=await pool.connect();
+    try {return await pilotSnapshot(client,ledger);}
+    finally {client.release();}
+  };
+  expect((await snapshot()).audit).toMatchObject({conservative:1,unresolved:1,held:630000});
+  const accounted=await before();
+  for(const [i,row] of accounted.entries()) {
+    expect(BigInt(row.used_units)-BigInt(prior[i].used_units)).toBe(630000n);
+    expect(BigInt(prior[i].held_units)-BigInt(row.held_units)).toBe(630000n);
+  }
+  const exact={...maximum,id:randomUUID(),usageId:b,method:"verified",input:439,cached:0,output:47};
+  // Duplicate evidence fails on the unique constraint after bucket writes. Roll back all three.
+  await expect(reconcile(db,exact)).rejects.toThrow();
+  expect(await before()).toEqual(accounted);
+  const verified={...exact,evidence:randomBytes(32).toString("hex")};
+  const [final,race]=await Promise.allSettled([reconcile(db,verified),activate(db,policy)]);
+  expect(final.status).toBe("fulfilled");
+  if (race.status==="fulfilled") {
+    await expect(reconcile(db,verified)).rejects.toThrow();
+    await disable(db,race.value);
+  }
+  expect((await reconcile(db,verified)).record).toMatchObject({accounted:64890n,previous:null});
+  const correction={...verified,id:randomUUID(),usageId:a,evidence:randomBytes(32).toString("hex")};
+  expect((await reconcile(db,correction)).record).toMatchObject({previous:630000n,accounted:64890n});
+  await expect(reconcile(db,{...correction,output:48})).rejects.toThrow();
+  for(const [i,row] of (await before()).entries()) {
+    expect(BigInt(row.used_units)-BigInt(prior[i].used_units)).toBe(129780n);
+    expect(row.held_units).toBe("0");
+  }
+  expect((await pool.query("select status,billed_micro from usage where turn_id=$1",[turn.id])).rows)
+    .toEqual(Array(2).fill({status:"uncertain",billed_micro:null}));
+  const {audit,row}=await snapshot();
+  expect(audit).toMatchObject({conservative:0,unresolved:0,held:0,microINR:Number(row.lifetime)});
+  await expect(pool.query("delete from usage_resolution where usage_id=$1",[a])).rejects.toThrow();
+  await disable(db,await activate(db,policy));
+});
+
+test("Q5 slow browser search finishes locally, slow proposal cannot dispatch a follow-up",async()=>{
+  const permit=await activate(db,policy);
+  try {
+    const token=await guest(),entry=await invite(),browser={permit,inviteId:entry.id};
+    const {session}=await redeem(db,token,entry.code,entry.id,browser);
+    const auth={guest:token,session,browser};
+    let elapsed=0;
+    const events:NonNullable<Monitor["events"]>=[];
+    const transport=vi.fn<typeof fetch>(async(url,init)=>{
+      if (String(url).endsWith("input_tokens")) return counted();
+      elapsed+=9800;
+      const call=JSON.parse(JSON.parse(String(init?.body)).input[0].content);
+      const answer=completed([fn(call.name,call.args)],{id:"resp_fixture"});
+      answer.headers.set("x-request-id","req_fixture");
+      return answer;
+    });
+    const adapter=responsesAdapter(permit,"offline",transport);
+    const ask=(message:string,priorTurnId:string|null)=>guideTurn(db,auth,randomUUID(),{message,priorTurnId},
+      adapter,session,{now:()=>elapsed,events});
+    const answer=await ask("I need a keyboard for gaming under 4000",null);
+    expect(answer.products.map(x=>x.sku)).toContain("KB-BLUE");
+    expect(transport).toHaveBeenCalledTimes(2);
+    expect(events).toContainEqual(expect.objectContaining({providerRequestId:"req_fixture",duration:9800}));
+    expect(events).toContainEqual(expect.objectContaining({providerResponseId:"resp_fixture"}));
+    expect(JSON.stringify(events)).not.toContain("keyboard");
+    await expect(ask("Review one KB-BLUE",answer.turnId)).rejects.toMatchObject({code:"TIMEOUT"});
+    expect(transport).toHaveBeenCalledTimes(4);
+    expect((await service.read(token)).count).toBe(0);
+  } finally {await disable(db,permit);}
+});
+
+test.each(["count","generation","deadline"] as const)("Q5 cancellation or timeout during %s never publishes late results",async stage=>{
+  const permit=await activate(db,policy);
+  const token=await guest(),entry=await invite(),browser={permit,inviteId:entry.id};
+  const {session}=await redeem(db,token,entry.code,entry.id,browser);
+  const auth={guest:token,session,browser};
+  const ctrl=new AbortController();
+  const events:NonNullable<Monitor["events"]>=[];
+  const before=await guideTurn(db,auth,randomUUID(),{message:"keyboards",priorTurnId:null},
+    responsesAdapter(permit,"offline",async(url,init)=>{
+      if (String(url).endsWith("input_tokens")) return counted();
+      const call=JSON.parse(JSON.parse(String(init?.body)).input[0].content);
+      return completed([fn(call.name,call.args)]);
+    }));
+  const asyncId=(await db.transaction(tx=>active(tx,auth))).id;
+  let finish!:()=>void;
+  const wait=new Promise<void>(resolve=>{finish=resolve;});
+  const transport=vi.fn<typeof fetch>(async(url,init)=>{
+    const count=String(url).endsWith("input_tokens");
+    if (stage!=="count" && count) return counted();
+    ctrl.abort();
+    await wait;
+    if (count) return counted();
+    const call=JSON.parse(JSON.parse(String(init?.body)).input[0].content);
+    return completed([fn(call.name,call.args)]);
+  });
+  const spy=stage==="deadline"?vi.spyOn(AbortSignal,"timeout").mockReturnValueOnce(ctrl.signal):undefined;
+  try {
+    await expect(guideTurn(db,auth,randomUUID(),{message:"under 3000",priorTurnId:before.turnId},
+      responsesAdapter(permit,"offline",transport),session,{events,external:stage==="deadline"?undefined:ctrl.signal}))
+      .rejects.toMatchObject({code:"TIMEOUT"});
+  } finally {finish();spy?.mockRestore();await disable(db,permit);}
+  const state=await db.transaction(tx=>latest(tx,asyncId,Date.now()));
+  expect(state?.context).toMatchObject({unresolved:true,refs:[]});
+  const usageId=events.find(e=>e.usageId)?.usageId;
+  const {rows:[row]}=await pool.query("select status,billed_micro from usage where id=$1",[usageId]);
+  expect(transport).toHaveBeenCalledTimes(stage==="count"?1:2);
+  expect(events.every(e=>!e.providerRequestId)).toBe(true);
+  if (stage==="count") expect(row).toMatchObject({status:"settled",billed_micro:"0"});
+  else {
+    expect(row).toMatchObject({status:"uncertain",billed_micro:null});
+    await expect(activate(db,policy)).rejects.toThrow();
+    await reconcile(db,{id:randomUUID(),ledger,method:"maximum",usageId,approved:true,stopped:true,
+      evidence:randomBytes(32).toString("hex")});
+  }
+  expect((await service.read(token)).count).toBe(0);
 });
 
 test("M8.2D Q5 competing development holds share one ₹10 sublimit across activations",async()=>{

@@ -4,6 +4,139 @@
 
 [Requirements](product-requirements.md), [D1–D8](requirements-review.md) and [P1–P6](technical-planning.md#decision-record) govern implementation. Introduce entities only as milestones need them, starting with catalog persistence in M2. Deliberate cart opening and successful modification renew inactivity expiry. Plan an early preview after M3 subject to hosting approval. Visual decisions remain owner-led. The approval record in technical planning supersedes earlier proposal wording.
 
+## M8.2E.3D · Restricted pilot recovery · 15 December 2026
+
+**Current owner runbook.** This section supersedes previous pilot launch commands and browser call counts. Earlier sections are retained as historical evidence. No payment, migration of the real ledger, financial adjustment, invitation or retry is authorized by this document.
+
+### A1–A4, Q1–Q2, Q5–Q6 · Provider reliability
+
+The first R01 turn at 4baf7ac used 9.8 s before its second reservation. Its extra generation was instructed to echo an already verified tool decision, including the ordered SKUs. No new selection, ranking or prose was accepted. Browser v5 validates the first call against the request, executes the same backend operation, then checks the typed decision against a fresh read before publishing. A mismatch fails closed. This covers search, exact variant and cart reads. The semantic interpreter and fragment extractor keep their single-generation designs. Local selection, explicit direct authority and confirmation remain local. The explicit proposal tool retains its two-stage protocol for verified quote agreement. The historical evaluation adapter retains its two-stage protocol for comparable tool measurements. These are protocol requirements, not additional authority. Product descriptions, references, constraints, cart proofs and transaction rules continue to come from the same services.
+
+The server still has 12 s for the entire turn, the UI 14 s and Playwright 17 s. Admission requires over 6.75 s before reservation, 6.5 s before count and 5.5 s just before generation dispatch. The heuristic budgets 250 ms for reservation, 1 s for counting, 4 s of inference opportunity and 1.5 s for validation, settlement and local work. These are conservative admission floors, not measured service guarantees. Slow work can still time out. The server signal also observes browser cancellation. No provider wait holds a database transaction. Only transient count failures can retry. Before dispatch, a stopped attempt settles at zero. After dispatch, missing verified usage keeps the full hold, even if the remote service later finishes. No automatic replay. Late completions cannot publish a selection or create a new authorization.
+
+Live-only local diagnostics go to the ignored `.conversation-journal/operations/<applicationRequestId>.json`. Bound each trace to 64 stage events. Distinguish local correlation and usage IDs from optional provider request and response IDs. Capture timing and remaining time for applicable routing, screening, reservation, counting, transport, validation, catalog, settlement and persistence stages. Transport times measure local waits to headers or interruption. They cannot establish provider completion. Screen status 204 denotes a typed local route. A missing identifier or a failed diagnostic write is missing evidence. The file has no body, messages, guest identity, invitation, key or proof. Protect the local evidence directory and do not publish it. Keep provider evidence separately under owner control.
+
+### Recovery integrity
+
+Migration 0005 introduces append-only usage_resolution rows. A review requires the pinned ledger, inactive campaign, stopped-operator attestation, no paid usage still executing in held state, an original uncertain attempt at the supported rate, three matching bucket links and a unique evidence digest. Activation and review lock the same campaign row. Original uncertainty, tokens, hold links and receipts stay unchanged. The ordinary settlement path cannot settle the event a second time.
+
+- **Verified** uses owner-verified matching input, cached input and output counters. Reprice once at the original pinned rate. This is still a local estimate, not a paid invoice.
+- **Maximum** requires separate explicit approval of a change in recovery policy. When usage cannot be established, transfer the full reservation to used capacity in its original day, lane and lifetime windows. Provider tokens remain unknown. This does not release headroom. It permits a subsequent activation after review even though the original provider charge remains unknown. Until the owner accepts this disposition or verifies exact usage, keep the campaign blocked.
+- The same review ID and identical payload return the original record without another change. Reject a changed payload, duplicated evidence or another review of the same method. A later verified review after maximum uses a fresh ID and evidence and adjusts each original bucket only by the difference. Neither the original hold nor both decisions are added to current spend. The historical evaluation report displays raw usage statuses. Use the review report and current bucket balances for effective exposure. Missing dashboard activity alone cannot justify a reduction. For unsupported evidence such as an unitemized refund, retain the hold or maximum pending additional review.
+
+The runner uses a dedicated PostgreSQL session advisory lock, exclusive attempt directories and write-once JSON. A failed or interrupted run blocks subsequent attempts until reviewed. A completed case cannot repeat on the same candidate. Preserve the historical browser-v4 marker. The separate reviewed failure references its original checkpoint and a verified ledger review ID. Never write a fabricated completion. A dead process can leave only a started or partial record. Investigate it, reconcile all usage and check the cart before recording a reviewed failure. A new browser context must redeem a fresh invitation with empty cart and no parent. No mid-conversation resume.
+
+### Owner commands after explicit approval only
+
+**1. Inspect and preserve evidence.** Stop the operator and every driver. Check [project usage](https://platform.openai.com/usage) and [billing](https://platform.openai.com/settings/organization/billing/overview) for 15 December 2026 around 09:01:46–09:03 UTC, restricted project and gpt-5.4-mini-2026-03-17. Distinguish the known 439 input, 0 cached, 47 output generation from the second attempt reserved at 09:01:55.850 UTC. Check request identifiers, status, cached and total input, output and itemized charges. Escalate ambiguous aggregate data to provider support. No provider ID was retained by the old adapter. Keep the evidence private. The failed cart had revision zero and no receipts, authorizations or items.
+
+Use private PowerShell 7 at the repository root. Keep the original ignored configuration, disabled defaults and pinned ledger. Keep the key out of the review and driver shells. Only after owner approval to migrate and after confirming all operators are stopped, run the following. No catalog reseed is needed.
+
+```powershell
+npm.cmd run evaluate -- report
+$env:GUIDE_OPERATORS_STOPPED = 'true'
+$review = @('--env-file=.env.local','--conditions=react-server','--import','tsx','scripts/usage-review.ts')
+node @review --owner-approved-migration
+if ($LASTEXITCODE) { throw 'Migration stopped' }
+node @review inspect
+```
+
+**2. Decide once.** Check the inspected usage ID, attempt, time, inactive status, reserved amount and three bucket balances. Set these variables in the same review shell. Save the review ID privately for replay checks. Use a private, immutable provider evidence file or a signed owner decision file identifying the incident, missing evidence and approval to account for the maximum. Only its SHA-256 digest is stored. The CLI validates the inputs and accounting, while the owner authenticates the external evidence.
+
+```powershell
+$usageId = Read-Host 'Reviewed uncertain usage UUID'
+$reviewId = [guid]::NewGuid().ToString()
+$reviewId
+$hash = (Get-FileHash -Algorithm SHA256 -LiteralPath (Read-Host 'Private evidence file path')).Hash.ToLowerInvariant()
+```
+
+Choose exactly one command block. For verified metered usage only, enter uncropped counts with cached input included in total input.
+
+```powershell
+$totalInput = Read-Host 'Verified total input'
+$cached = Read-Host 'Verified cached input'
+$outputCount = Read-Host 'Verified output'
+node @review --owner-approved-verified $usageId $reviewId $hash $totalInput $cached $outputCount
+```
+
+Only if separately approved for conservative maximum accounting instead, run this alternative.
+
+```powershell
+node @review --owner-approved-maximum $usageId $reviewId $hash
+```
+
+**3. Verify and acknowledge the historical failure.** Stop on errors. Never change the ID to retry an uncertain CLI result. Inspect first, then repeat only the identical command if necessary.
+
+```powershell
+node @review inspect
+npm.cmd run evaluate -- report
+```
+
+Confirm one method for this incident, matching review ID and evidence hash, no other unresolved events, no holds, correct day/development/lifetime adjustments, unchanged evaluation spend, inactive campaign. With maximum accounting alone, expect ₹10.362240 lifetime and ₹1.877130 development, including ₹0.630000 unknown usage accounted at maximum. Check the remaining funding and actual provider balance separately. Then explicitly acknowledge the failed historical run in a separate sidecar.
+
+```powershell
+$driver = @('--env-file=.env.local','--conditions=react-server','--import','tsx','tests/conversations/restricted.ts')
+node @driver --owner-reviewed-failure legacy-R01 $reviewId
+if ($LASTEXITCODE) { throw 'Review stopped' }
+Get-Content -Raw .conversation-journal/attempts/legacy-R01.json
+```
+
+For a later failed UUID attempt, inspect its own files, reconcile and verify all usage and transactions first. Use the same review command with that UUID instead of legacy-R01 and a unique private review reference UUID. An interrupted run must never be marked completed. Subsequent verified adjustments require the same usage ID, a new review ID and new evidence.
+
+**4. New R01 only after separate approval.** Verify the clean commit, model permissions, location, retention, privacy consent, current rate schedule and [operator prerequisites](#owner-procedure-after-explicit-approval-only). No public access. No N01 authorization. Use two new private PowerShell 7 terminals from this directory. In both, after owner approval, set:
+
+```powershell
+$env:GUIDE_MESSAGE_APPROVAL = 'screened-message-v1'
+$env:APPROVED_CONVERSATION_CANDIDATE = 'shopping-conversations-v1/nova-catalog-v1/gpt-5.4-mini-2026-03-17/none/browser-v5/screened-message-v1/26c6faa7116d5144bae898f22529cd05ab9d9ab6adb4fe5a850726b9025fcef4'
+$actual = node --import tsx -e "console.log(require('./tests/conversations/contract.ts').candidate)"
+if ($actual -ne $env:APPROVED_CONVERSATION_CANDIDATE) { throw 'Candidate mismatch' }
+```
+
+Terminal one only, after confirming budget headroom, funding and no outstanding holds:
+
+```powershell
+$env:OPENAI_API_KEY = Read-Host 'Restricted project key' -MaskInput
+try {
+  npm.cmd run guide:browser -- --owner-approved
+} finally {
+  Remove-Item Env:OPENAI_API_KEY -ErrorAction SilentlyContinue
+}
+```
+
+Terminal two only, once the operator is ready, create and retain a fresh UUID for this single authorized attempt:
+
+```powershell
+$env:PW_CHANNEL = 'msedge'
+$attempt = [guid]::NewGuid().ToString()
+$attempt
+node --env-file=.env.local --conditions=react-server --import tsx tests/conversations/restricted.ts --owner-approved-live-pilot R01 $attempt
+```
+
+Review the loopback disclosure and enter the private one-use invitation in the new Edge window. Playwright then drives the five messages and clicks the validated one-unit confirmation. Observe the result, especially meaning, price, cart and subtotal. Never enter parallel messages. A timeout, failed gate or missing measurement is grounds to stop. Do not automatically retry.
+
+**5. Emergency shutdown and final report.** Use terminal two or another private terminal at the repository root. Stop the operator with Ctrl+C and close the browser. Run the stop command even if the browser does not respond.
+
+```powershell
+npm.cmd run evaluate -- stop
+npm.cmd run evaluate -- report
+node --env-file=.env.local --conditions=react-server --import tsx scripts/usage-review.ts inspect
+```
+
+In the driver shell inspect the exact attempt directory:
+
+```powershell
+Get-ChildItem -LiteralPath ".conversation-journal/attempts/$attempt" -Filter '*.json' |
+  ForEach-Object { Get-Content -LiteralPath $_.FullName -Raw }
+```
+
+Review provider billing even after a clean exit. Missing usage is unknown. The ordinary evaluation report preserves raw historical status. The usage review report is required to interpret reconciled events.
+
+### R01 economics and evaluation impact
+
+At the pinned global rate, 4,000 uncached input and 500 output tokens cost at most ₹0.63 per generation at ₹120/USD. The specific successful v5 R01 path uses one search and one cart-read generation, two local selections, local quantity proposal and local confirmation, bounded by ₹1.26 for the observed route. One transient pre-dispatch count retry is free. **Keep the whole-case preflight and authorization bound at ₹6.30** for five text events at the retained two-generation ceiling, up to 15 counts and ₹0.63 per individual hold. No increased limits. After full incident accounting, ₹8.122870 remains under the ₹10 browser cap before any new spend. A prospective retry still requires a fresh financial check.
+
+The browser-v5 execution change invalidates transfer of live performance or comprehension claims. Preserve the old 0/20, Q6 evidence, failed R01 and v4 controls. The v4 exact scorer still expects three counts and two generations during transient count recovery. The v5 branch asserts two counts and one generation for that same successful search. No product, authorization, receipt or amount assertion changes. Offline parity is separate from live efficacy.
+
 ## M8.2E.3B · 15 December 2026 · Offline candidate only
 
 This section supersedes earlier descriptions of browser routing, disclosure and pilot approval. Prior reports, the historical owner-only Q6 runner and the original shopping-conversations-v1 assertions remain unchanged. **No external message processing or live diagnostic has been approved.** See the [D7 change request](requirements-review.md#pending-d7-review).

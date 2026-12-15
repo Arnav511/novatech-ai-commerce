@@ -167,7 +167,7 @@ test("A1–A4 preserve numbered choices through interest, questions, changing fo
   expect(await say("I like the second one",{},key,list.turnId)).toEqual(second);
   const named=await say("I like the orbit 75 one");
   expect(named.summary?.results.map(r=>r.selected)).toEqual([false,true]);
-  expect(requests).toHaveLength(4); // Only discovery went through the mocked adapter.
+  expect(requests).toHaveLength(2); // One count and one generation for verified discovery.
   expect((await read()).count).toBe(0);
   const proposal=await say("1");
   expect(proposal.proposal).toMatchObject({sku:"KB-BLUE",quantity:1,unitPrice:"3299.50"});
@@ -244,9 +244,9 @@ test("A3 A4 owner transcript, minimal wire context, clarification replay and los
   expect(pending.text).toMatch(/How many blue Orbit 75 keyboards/);
   expect((await say("Add this to my cart",{},key,first.turnId)).text).toBe(pending.text);
   const review=await say("Just one",{quantity:1});
-  expect(requests).toHaveLength(8);
-  expect(JSON.parse(requests[6]).input).toHaveLength(1);
-  expect(JSON.parse(JSON.parse(requests[6]).input[0].content)).toMatchObject({
+  expect(requests).toHaveLength(6);
+  expect(JSON.parse(requests[4]).input).toHaveLength(1);
+  expect(JSON.parse(JSON.parse(requests[4]).input[0].content)).toMatchObject({
     words:["just","one"],pending:{position:1,quantity:null}});
   for (const privateValue of [auth.guest,auth.session,pending.turnId,coding,permit.activation])
     expect(requests.join("")).not.toContain(privateValue);
