@@ -7,7 +7,8 @@ import {contextSchema,decisionSchema,GuideError,invalid,limits,stale,timeout,tur
   type Candidate,type Context,type GuideResult,type TurnBody,type ToolCall,type Search} from "@/domain/assistant";
 import {describeChoice,familyOf,forgetChoice,questionField,selectedVariant,variantChoice} from "@/domain/guide-context";
 import {topic,type Topic} from "@/domain/guide-language";
-import {intent,packet,proposedCount,target,type Interpretation} from "@/domain/guide-semantics";
+import {intent,packet,proposedCount,type Interpretation} from "@/domain/guide-semantics";
+import {resolveReference} from "@/domain/guide-reference";
 import {reviewSearch} from "@/domain/requirement-fidelity";
 import {diagnostic,type Evidence as DiagnosticEvidence} from "@/domain/guide-diagnostic";
 import {isReadOnlyReference,pointsAtChoice} from "@/domain/guide-selection";
@@ -54,7 +55,8 @@ async function start(db:Database,auth:Auth,key:string,body:TurnBody,network:stri
     const [busy]=await tx.select({id:turns.id}).from(turns).where(and(owner,eq(turns.state,"pending")));
     if (busy) throw new GuideError("BUSY",409,"Another Guide request is in progress. Please wait.");
     let context=prior?contextSchema.parse(prior.context):undefined;
-    if (context?.resultsUntil && context.resultsUntil<=access.now) context={search:context.search,refs:[]};
+    const expired=!!context?.resultsUntil && context.resultsUntil<=access.now;
+    if (expired && context) context={search:context.search,refs:[]};
     if (evaluation && access.role!=="owner") throw closed();
     // Resuming with a new isolated identity must not grant another minute/day quota.
     await traffic(tx,access.now,evaluation?"owner-evaluation":access.inviteId,access.role,network);
@@ -74,7 +76,7 @@ async function start(db:Database,auth:Auth,key:string,body:TurnBody,network:stri
       context:context && !evaluation && !recognize(body.message,context.refs,context.terms)?
         {search:context.search,refs:[],unresolved:true}:null,
       createdAt:sql`clock_timestamp()`,expiresAt:new Date(Math.min(access.now+1800000,+access.expiresAt))}).returning();
-    return {row,replay:false as const,context,revision:cart.revision};
+    return {row,replay:false as const,context,revision:cart.revision,expired};
   });
 }
 
@@ -393,7 +395,8 @@ async function processTurn(db:Database,auth:Auth,key:string,request:TurnBody,pro
           record("interpret",{status:parsed.success?200:422});
           if (!parsed.success) throw invalid();
           m=parsed.data;
-          observe?.(diagnostic(m,prior.search));
+          const blocked=m.unresolved || m.intent==="ambiguous" || prior.unresolved && m.intent!=="read_cart";
+          observe?.(diagnostic(m,prior.search,undefined,blocked?resolveReference(prior,m,text).trace:undefined));
         }
         if (!m || m.unresolved || m.intent==="ambiguous") {
           suspended=true;
@@ -413,35 +416,48 @@ async function processTurn(db:Database,auth:Auth,key:string,request:TurnBody,pro
         else if (m.intent==="unsupported") {reason="unsupported";suspended=true;}
         else if (prior.unresolved) reason="requirements";
         else {
-          if (m.intent==="compare") {
-            const first=m.position && prior.refs[m.position-1],other=m.other && prior.refs[m.other-1];
-            if (!first || !other || first===other || !m.field) return await focus(null);
-            return await focus(first,m.field,undefined,other);
-          }
-          let chosen=target(prior,m,text);
+          let resolution=resolveReference(prior,m,text);
           // Explicit, literal names/codes can identify a catalog item outside the
           // top five. Retrieve it under the same requirements before assigning rank.
-          if (!chosen && m.mention && !m.position && !m.relation && text.toLowerCase().includes(m.mention.toLowerCase())) {
+          if (resolution.trace.outcome==="lookup" && !admission.expired && m.mention) {
             const resolved=await namedSnapshot(db,prior,row,m);
             if (resolved) {
               prior=resolved;
-              chosen=target(prior,m,text);
+              resolution=resolveReference(prior,m,text);
             }
           }
-          const family=m.attribute || m.position?undefined:familyOf(text,prior);
+          const {sku:chosen,other}=resolution;
+          const trace=resolution.trace;
+          if (admission.expired) {
+            trace.outcome="stale";trace.reason="snapshot";
+          } else if (trace.outcome==="lookup") trace.outcome="clarify";
+          observe?.(diagnostic(m,prior.search,undefined,trace));
+          const family=resolution.family;
           const specific=family && selectedVariant(prior,family);
-          if (family && !chosen && !m.relation && !m.position)
-            chosen=specific||prior.terms?.find(t=>t.product===family)?.sku;
           if (["add","variant","quantity","correct"].includes(m.intent)) {
+            if (admission.expired) return await focus(null);
+            if (isReadOnlyReference(text) && !/\b(add|put|include|place|tuck|pop|toss)\b/i.test(text)) {
+              observe?.(diagnostic(m,prior.search,undefined,{...trace,outcome:"clarify",reason:"unsupported"}));
+              return await focus(null);
+            }
             const count=proposedCount(text,m,prior);
-            if (!count || !chosen && (m.mention || m.position || m.relation || m.attribute)) return await focus(null);
+            if (!count) {
+              observe?.(diagnostic(m,prior.search,undefined,{...trace,outcome:"clarify",reason:"quantity"}));
+              return await focus(null);
+            }
+            if (!chosen && (trace.reason!=="missing" || m.mention || m.position || m.relation || m.attribute))
+              return await focus(null);
             const unresolvedFamily=family??(!m.position && !m.attribute && !m.mention?prior.family:undefined);
             if (unresolvedFamily && !specific) return await draft(null,count.quantity,unresolvedFamily);
             return await draft(specific||chosen||null,count.quantity);
           }
-          if (!chosen || m.quantity || (m.intent==="question" && !m.field)) return await focus(null);
-          return await focus(specific||chosen,m.field??undefined,specific?undefined:family??
-            (m.field && chosen===prior.focus?prior.family:undefined));
+          if (!chosen) return await focus(null);
+          const topic=["question","compare","inspect"].includes(m.intent)?m.field??undefined:undefined;
+          const response=await focus(specific||chosen,topic,specific?undefined:family??
+            (topic && chosen===prior.focus?prior.family:undefined),other);
+          if (response.kind==="clarify")
+            observe?.(diagnostic(m,prior.search,undefined,{...trace,outcome:"stale",reason:"snapshot"}));
+          return response;
         }
       }
     }

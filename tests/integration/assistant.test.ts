@@ -416,6 +416,27 @@ test("Q1 Q5 pending turn excludes concurrent requests and a late reply cannot un
   expect((await send(auth,"cart")).text).toContain("empty");
 });
 
+test.each(["changed","expired"])("A2 Q5 semantic ordinal rejects a %s snapshot",async mode=>{
+  const auth=await join();
+  const list=await send(auth,"blue keyboards");
+  expect(list.products[0].sku).toBe("KB-BLUE");
+  const mock:Provider=async()=>({usage:{input:350,output:50,total:400},output:{
+    intent:"select",position:1,mention:"first",relation:"current",quantity:null,attribute:null,
+    amount:null,field:null,other:null,changes:[],unresolved:false}});
+  try {
+    if (mode==="expired") await pool.query("update turn set context=jsonb_set(context,'{resultsUntil}','1') where id=$1",[list.turnId]);
+    else await pool.query("update variant set revision=revision+1 where sku='KB-BLUE'");
+    let outcome:string|undefined;
+    const reply=await guideTurn(db,auth,randomUUID(),{message:"The first feels ideal.",priorTurnId:list.turnId},
+      mock,auth.session,{observe:e=>{outcome=e?.reference?.outcome;}});
+    expect(outcome).toBe("stale");
+    expect(reply.kind).toBe("clarify");
+    expect(reply.products).toEqual([]);
+    expect(reply.proposal).toBeUndefined();
+    expect((await service.read(auth.guest)).revision).toBe("0");
+  } finally {await publish(db,six);}
+});
+
 test("A2 Q1 private cart summary and stale stock never become recommendations",async()=>{
   const auth=await join(),other=await join();
   const {rows:[sku]}=await pool.query("select revision from variant where sku='KB-BLUE'");

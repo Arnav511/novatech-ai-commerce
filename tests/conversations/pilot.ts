@@ -14,7 +14,9 @@ export type Pilot=typeof pilots[number];
 export const plan=(id:Pilot)=>expectations(id==="N01"?journey:development.find(s=>s.id===id)!);
 export const ceiling=(id:Pilot)=>plan(id).filter(e=>e.event==="say").length*2*630000;
 export type StepStatus={step:number;http?:number;code?:string;applicationRequestId?:string};
-export type Metric={catalog?:ReturnType<typeof catalogAssessment>;reference?:"passed";state?:"passed";authorization?:"passed";interpretation?:"passed"|"failed"|"untested";turn:number;ms:number;kind:string;skus:string[];revision:string;subtotal:string};
+export type Metric={catalog?:ReturnType<typeof catalogAssessment>;reference?:"passed"|"untested";state?:"passed";
+  authorization?:"passed"|"untested";cartIntegrity?:"passed";interpretation?:"passed"|"failed"|"untested";
+  turn:number;ms:number;kind:string;skus:string[];revision:string;subtotal:string};
 export function requireSafe(ok:unknown):asserts ok {
   if (!ok) throw Error("Stop and reconcile pilot");
 }
@@ -97,12 +99,15 @@ export async function pilot(page:Page,id:Pilot,options:{
     const expectedKind=({added:"added",quantity:"clarify",clarify:"clarify",cart:"cart",review:"proposal"} as Record<string,string>)[e.state]??"matches";
     check(a.simulated===!live,"provider.mode");
     check(!!a.mutation===e.write && !!a.proposal===e.proposal,"authorization.action");
+    if (a.mutation) check(!a.mutation.replayed && a.mutation.committedRevision===cart.revision &&
+      a.mutation.cart.subtotal===cart.subtotal,"authorization.commit");
     check(a.kind===expectedKind,"state.kind");
     check(cart.lines.length===Object.keys(e.cart).length && cart.lines.every(l=>l.included &&
       e.cart[l.sku]===l.quantity && l.unitPrice===product(l.sku).price) &&
       cart.revision===String(e.revision) && money(cart.subtotal)===e.subtotalPaise,"cart.committed");
     if (assessment) {
       check(assessment.effective==="passed","meaning.effective."+assessment.effective);
+      if (e.sku) check(assessment.reference==="passed","reference."+(assessment.reference??"untested"));
       if (e.state==="list" || e.state==="answer" || e.state==="selected" || e.state==="cart") {
         const expected=e.state==="list"?ids:order;
         const active=a.summary?.results;
@@ -148,8 +153,9 @@ export async function pilot(page:Page,id:Pilot,options:{
       check(content.includes(p.sku) && content.includes(p.unitPrice),"authorization.display");
       review=true;
     }
-    await options.record({interpretation,catalog,reference:e.sku && a.kind==="matches"?"passed":undefined,
-      state:"passed",authorization:"passed",turn:++index,ms:Math.round(performance.now()-start),kind:a.kind,skus:ids,
+    await options.record({interpretation,catalog,reference:e.sku && a.kind==="matches"?"passed":"untested",
+      state:"passed",authorization:e.write?"passed":"untested",cartIntegrity:"passed",
+      turn:++index,ms:Math.round(performance.now()-start),kind:a.kind,skus:ids,
       revision:cart.revision,subtotal:cart.subtotal});
   }
 }

@@ -1,8 +1,8 @@
 import { z } from "zod";
 import { dictionary, optionRules } from "./catalog";
 import { emptySearch, searchSchema, type Context, type Search } from "./assistant";
-import { meaning, positions } from "./guide-language";
-import { allChoices, evidence } from "./shopping-intent";
+import { meaning } from "./guide-language";
+import { evidence } from "./shopping-intent";
 
 // A1–A4. A delta describes only the explicit edits. Never accept a model's
 // replacement context, product facts, tool call, owner, proof or approval.
@@ -88,88 +88,6 @@ export function applyChanges(c: Context, m: Interpretation, text: string): Searc
     !Object.hasOwn(dictionary[groups[result.category!]], x.code))) return;
   const parsed = searchSchema.safeParse(result);
   return parsed.success ? parsed.data : undefined;
-}
-
-// Interpret a model reference against one immutable, guest-owned snapshot.
-export function target(c: Context, m: Interpretation, text: string) {
-  const rows = c.terms ?? [], all = allChoices(c);
-  if (c.unresolved || (m.position && m.relation && m.relation !== "current")) return;
-  const words = text.toLowerCase().split(/[^a-z0-9]+/);
-  const ranks = positions(words);
-  if (ranks.length && (ranks.length !== 1 || ranks[0] !== m.position)) return;
-  const focus = c.focus ?? c.inspected ?? c.draft?.target;
-  let choices = rows;
-  if (m.position) choices = rows.slice(m.position - 1, m.position);
-  else if (m.relation === "last") choices = rows.slice(-1);
-  else if (m.relation === "previous") choices = all.filter(t => t.sku === c.previous);
-  else if (m.relation === "lowest" || m.relation === "highest") {
-    const extreme = (m.relation === "lowest" ? Math.min : Math.max)(...rows.map(x => Number(x.price)));
-    choices = rows.filter(t => Number(t.price) === extreme);
-  } else if (m.relation === "near") {
-    if (!m.amount || !text.replaceAll(",", "").includes(String(m.amount))) return;
-    const scale = 10 ** (String(m.amount).match(/0+$/)?.[0].length ?? 0);
-    choices = rows.filter(x => Math.round(Number(x.price) / scale) * scale === m.amount);
-  } else if (m.mention) choices = all;
-  else if (focus && !m.attribute) choices = all.filter(t => t.sku === focus);
-
-  
-  // if (m.mention) {
-  //   const literal = m.mention.toLowerCase();
-  //   if (!text.toLowerCase().includes(literal)) return;
-  //   choices = choices.filter(t => t.sku.toLowerCase() === literal || t.name?.toLowerCase() === literal ||
-  //     t.name?.toLowerCase().startsWith(literal + " "));
-  // }
-
-
-  if (m.mention) {
-    const literal = m.mention.toLowerCase();
-
-    if (!text.toLowerCase().includes(literal)) return;
-
-    const matchesLiteral = (t: (typeof all)[number]) =>
-      t.sku.toLowerCase() === literal ||
-      t.name?.toLowerCase() === literal ||
-      t.name?.toLowerCase().startsWith(literal + " ");
-
-    // A descriptive ordinal reference is not necessarily
-    // a literal product name.
-    const ordinal = /^(?:the\s+)?(first|second|third|fourth|fifth|runner[- ]up)(?:\s+(?:one|item|product|option|result))?$/
-      .exec(literal.trim());
-
-    const ordinalPosition = ordinal
-      ? /^runner[- ]up$/.test(ordinal[1])
-        ? 2
-        : ["first", "second", "third", "fourth", "fifth"]
-          .indexOf(ordinal[1]) + 1
-      : undefined;
-
-    // Permit redundant ordinal descriptions only in
-    // read-only selection, with independently matching
-    // positional evidence and no literal-name conflict.
-    const redundantOrdinal =
-      ["select", "interest"].includes(m.intent) &&
-      !m.unresolved &&
-      !m.quantity &&
-      m.changes.length === 0 &&
-      ordinalPosition !== undefined &&
-      m.position === ordinalPosition &&
-      !all.some(matchesLiteral) &&
-      !/\b(?:no|not|never|except|unless|or|instead of)\b/i.test(text);
-
-    if (!redundantOrdinal) {
-      choices = choices.filter(matchesLiteral);
-    }
-  }
-
-
-  if (m.attribute) {
-    const attr = m.attribute;
-    if (c.draft?.family && !m.position && !m.mention) choices = all.filter(x => x.product === c.draft?.family);
-    choices = choices.filter(t => attr === "wireless" ? t.connections?.some(x => ["Bluetooth", "receiver"].includes(x)) :
-      attr === "wired" ? t.connections?.some(x => ["USB", "3.5mm"].includes(x)) :
-        attr === "bluetooth" ? t.connections?.includes("Bluetooth") : t.option === attr);
-  }
-  return choices.length === 1 ? choices[0].sku : undefined;
 }
 
 // This validates a proposed count only. It cannot establish write authority.

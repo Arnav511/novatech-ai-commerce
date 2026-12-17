@@ -60,6 +60,42 @@ test("A1–A3 natural discovery, selection, question, read, replacement and barr
   process.stdout.write("A · scripted interpretations · "+candidate+"\n");
 });
 
+test("A2–A4 noisy read-only selection, missing quantity and superseding edits",async()=>{
+  const labels:Interpretation[]=[examples[0][1],{...empty,intent:"interest",position:2,
+    relation:"current",mention:"second",field:"price"},
+    {...empty,intent:"add",position:2,quantity:null},examples[4][1],
+    {...empty,intent:"select",position:2}];
+  await withShopper(async(_,say)=>{
+    await say(examples[0][0]);
+    const selection=await say("The second really appeals to me.");
+    expect(selection.context?.focus).toBe("KB-BLUE");
+    expect(selection.reply?.proposal).toBeUndefined();
+    const missing=await say("Could you tuck the second into my basket?");
+    expect(missing.context?.draft?.quantity).toBeNull();
+    expect(missing.reply?.proposal).toBeUndefined();
+    const changed=await say(examples[4][0]);
+    expect(changed.context?.refs).toEqual(["KB-SIGNAL"]);
+    expect(changed.context?.draft).toBeUndefined();
+    expect(changed.context?.focus).toBeUndefined();
+    const obsolete=await say("The second really appeals to me.");
+    expect(obsolete.reply?.kind).toBe("clarify");
+    expect(obsolete.cart.revision).toBe("0");
+    expect(labels).toHaveLength(0);
+  },()=>labels.shift());
+});
+
+test("A3 spurious action slots cannot turn a preference into a write",async()=>{
+  const labels=[examples[0][1],{...empty,intent:"add",position:2,quantity:2}];
+  await withShopper(async(_,say)=>{
+    await say(examples[0][0]);
+    const result=await say("I like the second one best.");
+    expect(result.cart.revision).toBe("0");
+    expect(result.reply?.proposal).toBeUndefined();
+    expect(result.reply?.mutation).toBeUndefined();
+    expect(labels).toHaveLength(0);
+  },()=>labels.shift());
+});
+
 test("A2 literal name, SKU, fact comparison and inherited hard constraints",async()=>{
   const labels:Interpretation[]=[
     {...empty,intent:"inspect",mention:"Orbit 75"},

@@ -55,7 +55,7 @@ export function openAttempt(id:Pilot,attempt:string,initial:Audit,base=root) {
     interpretation:(step:number,status:string,assessment:Assessment,skus:string[])=>put("meaning-"+step,{step,status,assessment,skus}),
     record(metric:Metric,now:Audit,previous:Audit) {
       requireSafe(metric.turn===lastCompleted+1 && metric.turn===current.step);
-      put("step-"+metric.turn,{...current,...metric,status:"passed",accounting:now,
+      put("step-"+metric.turn,{...current,...metric,status:"passed",accounting:now,accountingCheck:"passed",
         usageMicroINR:now.microINR-previous.microINR,input:now.input-previous.input,output:now.output-previous.output});
       lastCompleted=metric.turn;
     },
@@ -73,7 +73,11 @@ export function openAttempt(id:Pilot,attempt:string,initial:Audit,base=root) {
       const outcomes=Array.from({length:count},(_,i)=>i<lastCompleted?"passed":!failedStep?"untested":
         i+1===failedStep?"failed":"blocked");
       const assertion=error instanceof PilotFailure?error.assertion:undefined;
-      put("failed",{...current,lastCompleted,failedStep,status:"failed",classification,assertion,outcomes,final:final??null});
+      const subsystem=assertion?.split(".")[0];
+      const failureType=!assertion?"unclassified":subsystem==="accounting"?"accounting":
+        assertion.endsWith(".untested") || assertion==="reference.prerequisite"?"measurement":"application-check";
+      put("failed",{...current,lastCompleted,failedStep,status:"failed",classification,assertion,subsystem,failureType,
+        accountingCheck:subsystem==="accounting"?"failed":"untested",outcomes,final:final??null});
       return {id,attempt,failedStep,lastCompleted,classification,http:current.http,code:current.code};
     }
   };

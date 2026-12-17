@@ -24,6 +24,8 @@ test("A1–A4 rehearse the restricted R01 script with offline browser accounting
       record:async m=>{diagnostics.push(m);}});
     expect(diagnostics.map(m=>m.interpretation)).toEqual(Array(6).fill("passed"));
     expect(diagnostics.map(m=>m.revision)).toEqual(Array(6).fill("0"));
+    expect(diagnostics.every(m=>m.authorization==="untested" && m.cartIntegrity==="passed")).toBe(true);
+    expect(diagnostics.filter(m=>m.reference==="passed")).toHaveLength(2);
     control("next-minute");
     n=0;
     await panel.getByRole("button",{name:"Reset"}).click();
@@ -32,6 +34,7 @@ test("A1–A4 rehearse the restricted R01 script with offline browser accounting
       record:async m=>{metrics.push(m);}});
     expect(metrics.map(m=>m.revision)).toEqual(["0","0","0","0","1","1"]);
     expect(metrics.at(-1)?.subtotal).toBe("3299.50");
+    expect(metrics.filter(m=>m.authorization==="passed")).toHaveLength(1);
     expect(n).toBe(5);
   } finally {control("stop");}
 });

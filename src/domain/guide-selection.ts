@@ -14,7 +14,7 @@ function unique(items:Recommendation[]) {
   return items.length===1?items[0].sku:null;
 }
 
-function matches(t:Recommendation,word:string) {
+export function matchesAttribute(t:Recommendation,word:string) {
   const modes=t.connections??[];
   if (word==="wireless") return modes.some(m=>m==="Bluetooth" || m==="receiver");
   if (word==="wired") return modes.some(m=>m==="USB" || m==="3.5mm");
@@ -66,7 +66,7 @@ export function inspectReference(message:string,context:Context):string|null|und
       const lowest=Math.min(...choices.map(t=>Number(t.price)));
       return unique(choices.filter(t=>Number(t.price)===lowest));
     }
-    return unique(choices.filter(t=>matches(t,qualifier)));
+    return unique(choices.filter(t=>matchesAttribute(t,qualifier)));
   }
   const price=/^(?:(?:one|option) (?:at|for) )?(?:₹|rs\.?|inr)\s*(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{1,2}))?$/.exec(qualifier);
   if (price) return unique(choices.filter(t=>t.price===price[1].replaceAll(",","")+"."+(price[2]??"").padEnd(2,"0")));
