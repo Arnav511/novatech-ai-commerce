@@ -23,7 +23,7 @@ const settings = z.object({
   OPENAI_API_KEY:z.string().trim().min(20),
 });
 export type Policy = {ledger:string; fx:number; funded:number; version:string; model:typeof mini};
-export type Permit = Policy & {activation:string};
+export type Permit = Policy & {activation:string;phaseLimit?:number};
 export const closed = () => new GuideError("DISABLED",503,"Guide disabled. Continue with Explore or your cart.");
 export function configuration(env:NodeJS.ProcessEnv=process.env) {
   return parseConfiguration(env,"evaluation");

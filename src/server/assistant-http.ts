@@ -64,6 +64,7 @@ export async function assistantRequest(req:NextRequest,action:Action,id?:string)
       return setCookie(ok({enabled:true,mode,expiresAt:access.expiresAt,priorTurnId:null}),access.session,access.expiresAt);
     }
     const body=await readJson(req);
+    browser?.phase?.check(action,body);
     if (action==="recovery") {
       const {operationKey}=z.strictObject({operationKey:z.uuid()}).parse(body);
       return ok(await lookupAddition(db,auth,operationKey));

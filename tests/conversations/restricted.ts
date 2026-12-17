@@ -31,7 +31,7 @@ async function main() {
     async function check(required:number,live=true) {
       const {row,audit}=await snapshot();
       assertPilot(row.pinned===live && audit.unresolved===0 && +row.holds===0 && row.dev!==null &&
-        +row.dev+required<=10000000 && +row.lifetime===audit.microINR && +row.lifetime>=8485110 &&
+        +row.dev+required<=(live?10000000:30000000) && +row.lifetime===audit.microINR && +row.lifetime>=8485110 &&
         +row.lifetime+required<=Math.min(900000000,funded*10000) && +row.day+required<=150000000,"accounting.guard");
       return audit;
     }

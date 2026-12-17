@@ -4,7 +4,8 @@ import { randomBytes } from "node:crypto";
 const visual = process.env.PW_VISUAL === "1";
 const selection=process.env.PW_GUIDE_HTTP==="selection";
 const pilot=process.env.PW_GUIDE_HTTP==="pilot";
-const http = pilot || selection || process.env.PW_GUIDE_HTTP==="1";
+const phase=["A","B","C"].includes(process.env.PW_GUIDE_HTTP??"");
+const http = phase || pilot || selection || process.env.PW_GUIDE_HTTP==="1";
 const release = http || process.env.PW_RELEASE === "1";
 const operator="node --env-file-if-exists=.env.local --conditions=react-server --import tsx";
 if (http) process.env.PW_HTTP_INVITE??=randomBytes(32).toString("base64url");
@@ -16,7 +17,7 @@ for (const device of ["desktop","mobile","desktopA","desktopB","mobileA","mobile
 export default defineConfig({
   // Guide journeys share the server's intentional loopback network quota.
   workers: 1,
-  testDir: pilot ? "./tests/pilot-http" : selection ? "./tests/selection-http" : http ? "./tests/guide-http" : visual ? "./tests/visual" : release ? "./tests/release-browser" : "./tests/e2e",
+  testDir: phase ? "./tests/phase-http" : pilot ? "./tests/pilot-http" : selection ? "./tests/selection-http" : http ? "./tests/guide-http" : visual ? "./tests/visual" : release ? "./tests/release-browser" : "./tests/e2e",
   use: { baseURL, channel: process.env.PW_CHANNEL },
   webServer: {
     command: `${operator} scripts/catalog.ts prepare-browser && `+(http?`${operator} tests/guide-http/control.ts start`:

@@ -8,7 +8,9 @@ globalThis.guideFixture=async (url,init)=>{
   const call=JSON.parse(items[0].content);
   if (call?.args?.keywords?.includes("music")) return Response.json({error:{}},{status:503});
   if (String(url).endsWith("input_tokens")) return Response.json({object:"response.input_tokens",input_tokens:100});
-  const fragment=call?.message?(diagnosticFixture(call)??simulatePacket(call)):call?.tokens?simulatedMeaning(call):call?.words && simulatedFragment(call);
+  const phase=call?.message && /^[ABC]$/.test(process.env.PW_GUIDE_HTTP??"") ?
+    loadFixture("../conversations/phase-labels.ts",import.meta.url).phaseFixture(call.message):undefined;
+  const fragment=call?.message?(phase??diagnosticFixture(call)??simulatePacket(call)):call?.tokens?simulatedMeaning(call):call?.words && simulatedFragment(call);
   const answer=items.length===1 && call && !fragment
     ? {type:"function_call",call_id:"call_test",name:call.name,arguments:JSON.stringify(call.args)}
     : {type:"message",role:"assistant",status:"completed",content:[{type:"output_text",

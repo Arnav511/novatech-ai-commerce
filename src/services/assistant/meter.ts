@@ -28,7 +28,7 @@ function exhausted() {
 }
 
 // Unique, fixed windows and ordered row locks serialize competing processes.
-async function allocate(tx:Tx,now:number,rules:Rule[],amount:bigint,hold:boolean,funded?:bigint) {
+async function allocate(tx:Tx,now:number,rules:Rule[],amount:bigint,hold:boolean,funded?:bigint,phaseLimit?:number) {
   const ids:string[]=[];
   for (const [scope,subject,window,limitUnits] of rules.sort(([a],[b])=>a.localeCompare(b))) {
     const [windowStart,windowEnd]=bounds(now,window);
@@ -37,7 +37,9 @@ async function allocate(tx:Tx,now:number,rules:Rule[],amount:bigint,hold:boolean
       .onConflictDoUpdate({target:[buckets.scope,buckets.subjectDigest,buckets.windowStart],
         set:{limitUnits:sql`${buckets.limitUnits}`}}).returning();
     // M8.2D sublimit on the existing development bucket, across all launches.
-    const cap=scope==="paid-development" ? 10n*million :
+    const development=BigInt(phaseLimit??10000000);
+    if (development<0n || development>30n*million) throw exhausted();
+    const cap=scope==="paid-development" ? development :
       scope==="paid-lifetime" && funded!==undefined && funded<limitUnits ? funded : limitUnits;
     if (row.limitUnits!==limitUnits || row.usedUnits+row.heldUnits+amount>cap) throw exhausted();
     await tx.update(buckets).set(hold ? {heldUnits:row.heldUnits+amount} : {usedUnits:row.usedUnits+amount})
@@ -91,7 +93,7 @@ export async function reserve(tx:Tx,turnId:string,attempt:number,role:Role,rate:
     [prefix+"day","all","day",BigInt(limits.dailyRupees)*million],
     [prefix+"lifetime","all","campaign",BigInt(limits.lifetime)*million],
     [prefix+lane,"all","campaign",BigInt(allocation)*million],
-  ],reservedMicro,true,paid?BigInt(rate.funded)*10000n:undefined);
+  ],reservedMicro,true,paid?BigInt(rate.funded)*10000n:undefined,paid?rate.phaseLimit:undefined);
   const [record]=await tx.insert(usage).values({turnId,attempt,model:rate.model,rateVersion:paid?rateId(rate):rate.version,
     simulated:!paid,inputTokens:0,outputTokens:0,reservedMicro,status:"held"}).returning();
   await tx.insert(holds).values(bucketIds.map(bucketId=>({bucketId,usageId:record.id,amountMicro:reservedMicro})));

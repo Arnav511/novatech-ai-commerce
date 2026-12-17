@@ -809,6 +809,12 @@ test("M8.2D Q5 competing development holds share one ₹10 sublimit across activ
     const next=await activate(db,policy);
     try {
       await expect(db.transaction(tx=>reserve(tx,t.id,1,"tester",next))).rejects.toMatchObject({code:"LIMIT"});
+      // The alternative ceiling still consumes the same locked development balance.
+      const phase={...next,phaseLimit:10630000};
+      const pending=await db.transaction(tx=>reserve(tx,t.id,wins[0]===race[0]?3:2,"tester",phase));
+      await expect(db.transaction(tx=>reserve(tx,t.id,2,"tester",phase))).rejects.toMatchObject({code:"LIMIT"});
+      await settle(db,pending,"undispatched",phase);
+      await expect(db.transaction(tx=>reserve(tx,t.id,2,"tester",next))).rejects.toMatchObject({code:"LIMIT"});
     } finally {await disable(db,next);}
     expect((await pool.query("select used_units from bucket where scope='paid-evaluation'")).rows).toEqual(before.rows);
   } finally {await disable(db,permit);}

@@ -12,6 +12,8 @@ export async function pilotSnapshot(db:Pick<Client,"query">,ledger:string) {
     (select used_units from bucket where scope='paid-development') as dev,
     (select used_units from bucket where scope='paid-lifetime') as lifetime,
     (select used_units from bucket where scope='paid-day' and window_end>now()) as day,
+    count(*) as attempts,count(*) filter(where input_tokens>0) as generations,
+    (select used_units from bucket where scope='paid-evaluation') as evaluation,
     count(*) filter(where status<>'settled' and method is null) as unresolved,
     sum(reserved_micro) filter(where status<>'settled' and method is null) as held,
     sum(coalesce(verified_input,input_tokens)) as inputs,sum(coalesce(verified_output,output_tokens)) as outputs,

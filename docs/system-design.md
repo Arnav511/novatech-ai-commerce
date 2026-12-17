@@ -4,6 +4,148 @@
 
 [Requirements](product-requirements.md), [D1–D8](requirements-review.md) and [P1–P6](technical-planning.md#decision-record) govern implementation. Introduce entities only as milestones need them, starting with catalog persistence in M2. Deliberate cart opening and successful modification renew inactivity expiry. Plan an early preview after M3 subject to hosting approval. Visual decisions remain owner-led. The approval record in technical planning supersedes earlier proposal wording.
 
+## M8.2E.6A · Restricted public phases · 17 December 2026
+
+**Offline preparation only.** A1–A4, G3, D4, D7–D8, Q1–Q3, Q5–Q7. The following supersedes the two-session proposal below for future runs. Prior results and approvals stay tied to their original candidates. The owner has not authorized a live run, new retention or higher ceiling. This is public diagnostic evidence. It cannot establish independent generalization or replace Q6.
+
+### Cases and scoring
+
+[Closed scripts](../tests/conversations/phases.ts) contain the exact utterances, [labels](../tests/conversations/phase-labels.ts) define the public exact-representation probes, and the [driver](../tests/conversations/phase-browser.ts) checks the actual Guide against the independent release-catalog oracle. Each row starts with a new one-use tester invitation, separate browser context, empty revision-zero cart and no prior turn.
+
+| Session | Text + non-text | Required observations |
+|---|---:|---|
+| A1 | 4 + 0 | Gaming mice under 65 g, up to ₹6,000, preferably white. Include MS-AIM before MS-SWIFT, attribute 26,000 vs 16,000 DPI to the displayed products, choose the runner-up, then lower the inclusive cap to ₹1,000. Honest no-match, no active cards. |
+| A2 | 2 + 1 | Ask to add KB-BLUE with quantity absent. Ask how many. Review one blue Orbit 75 for ₹3,299.50. Click Cancel, verify canceled authority, zero receipt, revision and subtotal. |
+| B1 | 4 + 0 | Office mice strictly below ₹2,500. Cover MS-NOTE, MS-DESK, MS-HUSH, MS-FLOAT and MS-LEFT. Several are blue, so clarify. Correct to ≤ ₹1,500, retain only NOTE and DESK, choose the new first card. |
+| B2 | 4 + 0 | Study headphones ≤ ₹4,000. HP-CAMPUS, HP-TALK and HP-FOCUS. Choose blue HP-FOCUS, answer ₹3,999.00 and explicitly decline purchasing. |
+| B3 | 4 + 2 | Developer seeking programming keyboards below ₹4,000. KB-MARGIN, KB-SIGNAL, KB-BLUE. Select Orbit 75 by name. Review one KB-BLUE. Confirm once, check used authorization, single receipt and revision one. Look up that same operation through the recovery endpoint, then read the cart and verify ₹3,299.50. |
+| C1 | 3 + 0 | Conditional transfer check only. Revisit study headphones in a fresh session. Pick the actual last card and answer its verified colour. Use only if owner review identifies an open positional-transfer question. |
+
+Check eligibility and coverage independently of fixture order. Compare the actual rendered links with the response, preserve their order and verify result position, current selection, variant facts and conversational state. Only the stated preference makes ranking material. Exact model-label discrepancies, corrections and field evidence remain visible even when the interaction succeeds. Local paths without semantic evidence receive no model credit. Missing required search evidence stops measurement. Judge expected clarification, effective constraints, references, catalog, ranking, state, cart and accounting separately. Every non-text event requires zero change in reservation count, generation count and cost. A receipt lookup exercises recovery without deliberately dropping a paid response. The sample omits outage injection, cross-guest attacks, expired proposals, replay races, long sessions and multilingual generalization. Keep those safety checks separate in offline tests.
+
+A safe mismatch blocks the remaining dependent steps. Continuing at the next independent session requires explicit authorization for this attempt. Only the enumerated semantic, reference, eligibility, coverage, ranking and safe state mismatches qualify after cart and usage checks. All other errors halt the phase. In particular, stop for duplicate or unexpected writes, wrong terms or SKU, stale access, missing approval, privacy, infrastructure, accounting, hold, identity or campaign failures. Failed cases stay failed even if a later case passes. Require 7/7, 14/14 or 3/3 respectively, all applicable facts and actions correct, no unintended mutation or unresolved cost. Blocked and untested events confer no credit.
+
+### Cost and identity
+
+The browser-v7 model, reasoning, screened-message-v1 and shopping-measurement-v4 remain unchanged. The runtime phase allowlist and transactional ceiling changed the executable fingerprint. Pin the full candidate below and the separately reviewed Git commit. No earlier approval transfers. The new operator checks branch, tracked changes, commit, fixture SKUs and terms, pinned ledger, available funds, timing and advisory lock. It owns a single activation and closes it on exit. The browser intercepts out-of-script submissions. Server checks bind random case tokens, per-invite approved message hashes, decision type and recovery scope before the ordinary Guide guards. This adds no cart authority.
+
+| Phase | Sessions | Text / UI or receipt | Expected / max generations | Maximum on expected path / conservative maximum | Count requests at most |
+|---|---:|---:|---:|---:|---:|
+| A | 2 | 6 / 1 | 7 / 12 | ₹4.41 / ₹7.56 | 18 |
+| B | 3 | 12 / 2 | 9 / 24 | ₹5.67 / ₹15.12 | 36 |
+| C | 1 | 3 / 0 | 3 / 6 | ₹1.89 / ₹3.78 | 9 |
+| All separately authorized | 6 | 21 / 3 | 19 / 42 | ₹11.97 / ₹26.46 | 63 |
+
+Counts on the expected path come from mock dispatches, including two calls for each reviewed quote and four local B turns. INR figures assume maximum tokens on every generation. Actual spend depends on usage. At ₹120/USD, 4,000 input and 500 output at the pinned standard rates give ₹0.63 per reservation. Only a transient count failure may retry before dispatch. At most three attempts and two billed generations per text. No change to 12/14/17 second turn, UI and browser timeouts. Verify free counting and schedule validity again before use. The current schedule expires at midnight IST starting 29 December 2026.
+
+The 17 December read-only snapshot showed lifetime ₹10.790190 (including a historical conservative resolution), development ₹2.305080, evaluation ₹8.485110, inactive, zero holds and unresolved usage. These are local estimates. The default ₹10 cumulative development sublimit leaves ₹7.694920. A fits with ₹0.134920 worst-case slack. B cannot start at ₹10. An optional attempt-specific ₹30 approval would leave ₹27.694920 from today's balance, or ₹1.234920 after all maxima. C always needs separate approval and fresh headroom. The locked reservation checks cumulative used plus held plus request against phase opening development spend plus that phase maximum, only if the full bound fits the explicitly permitted ceiling. The ₹200 lane, ₹150 daily, ₹900 lifetime, verified funded balance and other lanes still apply. Never replenish or reset. Normal browser runs retain the ₹10 guard. Inactive failure review can acknowledge prior use above ₹10 without authorizing spending.
+
+### Privacy decision
+
+The [v3 projection](../src/domain/guide-diagnostic.ts) adds exactly these fields to v2:
+
+- Nullable relation (current, previous, last, lowest, highest, near), nullable attribute (supported colour or wireless, wired, bluetooth), other position (1–5 or null).
+- Quantity and amount presence/role (absent, provided, unexpected), hasMention and ignoredField booleans. These are classifications, not the quantity or amount values.
+- Optional reference trace with mention class (absent, sku, name, ordinal, relative, attribute, unknown, unquoted), outcome (resolved, clarify, family, lookup, stale), reason (unique, multiple, conflict, missing, unsupported, range, negated, unresolved, snapshot, quantity, secondary, amount, attribute, relation, literal, comparison, variant), normalization flag and resolved position (1–5 or null).
+
+Existing v2 fields include intent, position, topic, unresolved flag, bounded typed edits, validation result, corrected/rejected keys and effective requirements including prices. Closed schemas validate the projection before transport and again on receipt. Local loopback only, private no-store responses. Digest comparison stays in memory. The projection excludes literal mentions, source spans, raw messages, prompts, transcripts, arbitrary model text, credentials, guest IDs, cookies and proofs. Screening still has limitations. Use only these public synthetic messages. The current screened message and bounded context may go to OpenAI for counting and generation under the existing disclosure. Verify project processing location, storage, retention and key permissions separately. No claim of zero provider retention.
+
+**Approval blocker.** Historical journals have no automatic expiry. For new runs approve a maximum of seven days for event-*.v3.json sidecars in the ignored .conversation-journal/attempts/<UUID>/ directory, starting at scope creation. The expiry timestamp is recorded. The owner must verify local ACLs, exclude syncing and arrange manual expiry of only those new sidecars. No automatic purge. Preserve the durable write-once attempt index, status, approved catalog IDs, aggregate accounting and failure reviews for replay protection. Existing .conversation-journal/operations/ traces contain stage timing, correlation and optional provider IDs under the existing reconciliation policy. Treat these as private too. If owner-only access or timely expiry cannot be assured, do not launch. No new retention approval was granted here.
+
+### Windows PowerShell 7 · future owner operation only
+
+Use a private interactive terminal in the reviewed checkout. Close previous operators. Leave the private .env.local pinned to the existing evaluation database, ledger UUID and cart secret, AI_ENABLED=false, ASSISTANT_MODE=disabled, no key. Verify the restricted project key can count and create responses, actual credit, project access, processing and rate settings. Require AI_MODEL=gpt-5.4-mini-2026-03-17, AI_RATE_VERSION=standard-20261213, AI_INR_PAISE_PER_USD=12000, AI_FUNDED_PAISE equal to the verified cumulative funded cap (≤50000), AI_COUNT_VERIFIED_FREE=true and AI_PRIVACY_APPROVED=true. Stop if these no longer match. Use a fresh terminal per phase.
+
+**1. Inspect before any approval.** Confirm private folder permissions, current usage, zero holds, inactive campaign and the prior failure.
+
+~~~powershell
+Set-Location -LiteralPath 'D:\Build With Codex\AI E-Commerce Website'
+$env:AI_ENABLED = 'false'
+$env:ASSISTANT_MODE = 'disabled'
+Remove-Item Env:OPENAI_API_KEY -ErrorAction SilentlyContinue
+$nodeArgs = @('--env-file=.env.local','--conditions=react-server','--import','tsx')
+$old = '975508d2-ebc5-4e59-9937-148ff4089dde'
+Get-Acl -LiteralPath '.conversation-journal' | Format-List Owner,Access
+Get-Content -Raw -LiteralPath ".conversation-journal/attempts/$old/failed.json"
+npm.cmd run evaluate -- report
+if ($LASTEXITCODE) { throw 'Report failed' }
+node @nodeArgs scripts/usage-review.ts inspect
+if ($LASTEXITCODE) { throw 'Inspection failed' }
+~~~
+
+**2. Only after owner review and reconciliation.** Acknowledge the prior failed attempt once. This creates a separate review marker. It cannot convert a failure to success.
+
+~~~powershell
+if (!(Test-Path -LiteralPath ".conversation-journal/attempts/$old/reviewed.json")) {
+  $env:GUIDE_OPERATORS_STOPPED = 'true'
+  try {
+    node @nodeArgs tests/conversations/restricted.ts --owner-reviewed-failure $old ([guid]::NewGuid().ToString())
+    if ($LASTEXITCODE) { throw 'Review blocked' }
+  } finally { Remove-Item Env:GUIDE_OPERATORS_STOPPED }
+}
+~~~
+
+**3. Choose exactly one phase.** Enter the owner-reviewed checkpoint hash from the implementation report. Confirm the scripts, expectations, screening and live processing separately from diagnostic collection. Only approve continuation if willing to spend the full bound despite an earlier safe miss. The default ceiling is ₹10. Do not approve ₹30 unless the owner has made a new spending decision. C requires review of earlier evidence and a documented justification for testing positional transfer across categories.
+
+~~~powershell
+$phase = Read-Host 'One separately approved phase A, B or C'
+if ($phase -cnotin @('A','B','C')) { throw 'Invalid phase' }
+$commit = Read-Host 'Approved runner commit (7 to 40 hex digits)'
+if ($commit -cnotmatch '^[0-9a-f]{7,40}$') { throw 'Missing runner identity' }
+$env:APPROVED_RUNNER_COMMIT = git rev-parse --verify "$commit^{commit}"
+if ($LASTEXITCODE -or (git rev-parse HEAD) -ne $env:APPROVED_RUNNER_COMMIT) { throw 'Wrong HEAD' }
+$env:APPROVED_CONVERSATION_CANDIDATE = 'shopping-conversations-v1/nova-catalog-v1/gpt-5.4-mini-2026-03-17/none/browser-v7/screened-message-v1/2168638c1889d487b77b8eadcb5b0a4a35beb881d511ef8c575addea025a7275'
+$actual = node --import tsx -e "console.log(require('./tests/conversations/contract.ts').candidate)"
+if ($LASTEXITCODE -or $actual -cne $env:APPROVED_CONVERSATION_CANDIDATE) { throw 'Candidate mismatch' }
+$attempt = [guid]::NewGuid().ToString()
+$scope = @($actual,$phase,$attempt) -join ':'
+$bound = @{ A='7560000'; B='15120000'; C='3780000' }[$phase]
+Write-Host $scope $bound 'micro-INR maximum'
+if ((Read-Host 'Type APPROVE for this phase, script, screened processing and maximum') -cne 'APPROVE') { throw 'No launch' }
+$env:GUIDE_MESSAGE_APPROVAL = 'screened-message-v1'
+$env:GUIDE_PHASE_APPROVAL = $scope
+$env:APPROVED_DIAGNOSTIC_MICRO_INR = $bound
+if ((Read-Host 'Type RETAIN to approve public-six-v3 sidecars for up to 7 days with verified ACL and manual expiry') -cne 'RETAIN') { throw 'No retention approval' }
+$env:GUIDE_DIAGNOSTIC_APPROVAL = 'public-six-v3'
+$env:GUIDE_RETENTION_APPROVAL = $scope + ':public-six-v3:7d'
+if ($phase -eq 'C') {
+  if ((Read-Host 'Type TRANSFER only after reviewing and justifying this follow-up') -cne 'TRANSFER') { throw 'No C approval' }
+  $env:GUIDE_FOLLOWUP_REVIEW = $scope + ':reference-transfer'
+}
+if ((Read-Host 'Type CONTINUE to permit only independent sessions after safe mismatches') -ceq 'CONTINUE') {
+  $env:GUIDE_CONTINUE_APPROVAL = $scope
+}
+if ((Read-Host 'Type APPROVE30 only with separate approval of the cumulative INR 30 ceiling') -ceq 'APPROVE30') {
+  $env:GUIDE_CEILING_APPROVAL = $scope + ':30000000'
+}
+~~~
+
+**4. Live boundary.** Only after all approvals above. No separate Guide server. The command activates the campaign and opens Edge. Review and check consent in each fresh session within three minutes. Playwright redeems each private invitation and drives all messages, decisions and receipt lookup. Do not enter anything else. Keep a second terminal ready for emergency stop.
+
+~~~powershell
+$env:OPENAI_API_KEY = Read-Host 'Restricted project API key' -MaskInput
+try {
+  node @nodeArgs tests/conversations/restricted-phase.ts --owner-approved-phase $phase $attempt
+  if ($LASTEXITCODE) { throw 'Stop and reconcile. Never rerun automatically.' }
+} finally {
+  Remove-Item Env:OPENAI_API_KEY -ErrorAction SilentlyContinue
+  npm.cmd run evaluate -- stop
+}
+~~~
+
+**5. Emergency and end-of-run checks.** In a second private terminal at the repository root run the first line immediately to stop dispatch, then interrupt the operator. Check that port 3213 closes. If an orphan listener remains, identify and stop only the verified local operator process. Run the reports after every outcome. In the original shell inspect the UUID directory.
+
+~~~powershell
+npm.cmd run evaluate -- stop
+Get-NetTCPConnection -LocalPort 3213 -State Listen -ErrorAction SilentlyContinue
+npm.cmd run evaluate -- report
+node --env-file=.env.local --conditions=react-server --import tsx scripts/usage-review.ts inspect
+Get-ChildItem -LiteralPath ".conversation-journal/attempts/$attempt" -Filter '*.json' |
+  ForEach-Object { Get-Content -LiteralPath $_.FullName -Raw }
+~~~
+
+Check every attempted event, blocked dependencies, untested tail, final cart, receipts, accounting delta, effective holds and provider usage. A pending, interrupted or failed attempt blocks the next launch. Keep its evidence intact. Follow the M8.2E.3D reconciliation procedure below using this incident's evidence and new review ID, never the historical example values. Only a separate owner decision may apply verified counts or the conservative maximum. After reconciliation and review, use step 2 with the failed UUID as $old. No mid-run resume. A replacement requires a new UUID, approval, fresh balance check and guests. A completed phase cannot repeat on the same candidate. No automatic B or C.
+
 ## M8.2E.5 · Contextual references and evaluation · 17 December 2026
 
 **Offline only.** A1–A4, D4, D7–D8, G3, Q1–Q3, Q5–Q7. Starting point `1f63742` on `codex/semantic-hardening`. The new candidate is
