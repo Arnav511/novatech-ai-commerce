@@ -11,6 +11,7 @@ import {mac} from "@/server/security/guest";
 import {cartService} from "@/services/cart";
 import {publish} from "@/services/catalog";
 import {pilotSnapshot} from "../conversations/accounting";
+import {delta,reconcileTrace} from "../conversations/phase-browser";
 import {reconcile} from "@/services/assistant/reconcile";
 import type {Monitor} from "@/services/assistant/timing";
 import {active,latest,cleanup,createInvite,redeem,reset,revoke,type Auth} from "@/services/assistant/access";
@@ -778,6 +779,7 @@ test.each(["count","generation","deadline"] as const)("Q5 cancellation or timeou
   const {rows:[row]}=await pool.query("select status,billed_micro from usage where id=$1",[usageId]);
   expect(transport).toHaveBeenCalledTimes(stage==="count"?1:2);
   expect(events.every(e=>!e.providerRequestId)).toBe(true);
+  expect(events.some(e=>e.failure===(stage==="deadline"?"deadline":"externalCancel"))).toBe(true);
   if (stage==="count") expect(row).toMatchObject({status:"settled",billed_micro:"0"});
   else {
     expect(row).toMatchObject({status:"uncertain",billed_micro:null});
@@ -786,6 +788,65 @@ test.each(["count","generation","deadline"] as const)("Q5 cancellation or timeou
       evidence:randomBytes(32).toString("hex")});
   }
   expect((await service.read(token)).count).toBe(0);
+});
+
+test.each(["reset","503","repeat","late","stop","generation","quote"] as const)(
+  "Q2 Q5 exact counting and ledger alignment through %s",async(mode)=>{
+  const permit=await activate(db,policy);
+  const token=await guest(),entry=await invite(),browser={permit,inviteId:entry.id};
+  const {session}=await redeem(db,token,entry.code,entry.id,browser);
+  const events:NonNullable<Monitor["events"]>=[];
+  const read=async()=>{
+    const {row,audit}=await pilotSnapshot(pool,ledger);
+    return {cost:audit.microINR,attempts:+row.attempts,generations:+row.generations,undispatched:+row.undispatched,
+      unresolved:audit.unresolved};
+  };
+  const before=await read();
+  let counts=0,dispatches=0,elapsed=0;
+  const transport:typeof fetch=async(url,init)=>{
+    if (String(url).endsWith("input_tokens")) {
+      counts++;
+      if (mode==="503" && counts===1) return Response.json({error:{}},{status:503});
+      if (mode==="stop") await disable(db,permit);
+      if (mode==="late") elapsed=5300;
+      if (mode==="repeat" || mode!=="generation" && counts===1)
+        throw new TypeError("private",{cause:Object.assign(new Error(),{code:"ECONNRESET"})});
+      return counted();
+    }
+    dispatches++;
+    if (mode==="generation") throw Object.assign(new Error(),{code:"ECONNRESET"});
+    const items=JSON.parse(String(init?.body)).input;
+    const call=JSON.parse(items[0].content);
+    return completed([items[2]?message(JSON.parse(items[2].output)):fn(call.name,call.args)]);
+  };
+  try {
+    const task=guideTurn(db,{guest:token,session,browser},randomUUID(),{
+      message:mode==="quote"?"Review one KB-BLUE":"keyboards",priorTurnId:null},
+      responsesAdapter(permit,"offline",transport),session,{events,now:mode==="late"?()=>elapsed:undefined});
+    const success=["reset","503","quote"].includes(mode);
+    if (success) await expect(task).resolves.toMatchObject({kind:mode==="quote"?"proposal":"matches"});
+    else await expect(task).rejects.toMatchObject({code:mode==="late"?"TIMEOUT":mode==="stop"?"DISABLED":"UNAVAILABLE"});
+    const after=await read();
+    expect(counts).toBe(mode==="quote"?3:success || mode==="repeat"?2:1);
+    expect(dispatches).toBe(mode==="quote"?2:success || mode==="generation"?1:0);
+    expect(events.filter(e=>e.stage==="settle")).toHaveLength(counts);
+    if (mode==="generation") {
+      expect(after.unresolved).toBe(1);
+      expect(events.some(e=>e.settlement==="uncertain")).toBe(true);
+      expect(()=>delta(before,after,true)).toThrow();
+      await disable(db,permit);
+      // Dispose of this hold only inside the disposable shadow schema.
+      await reconcile(db,{id:randomUUID(),ledger,method:"maximum",usageId:events.find(e=>e.usageId)!.usageId!,
+        approved:true,stopped:true,evidence:randomBytes(32).toString("hex")});
+    } else {
+      const usage=delta(before,after,true);
+      expect(usage).toMatchObject({attempts:counts,gen:dispatches,undispatched:counts-dispatches});
+      expect(reconcileTrace({version:"operations-v2",events},usage)).toMatchObject({counts,dispatches,valid:dispatches});
+      if (mode==="reset") process.stdout.write("Offline turn (stage, end ms, duration ms) "+
+        JSON.stringify(events.map(e=>[e.stage,e.elapsed,e.duration]))+"\n");
+    }
+    expect((await service.read(token)).count).toBe(0);
+  } finally {await disable(db,permit);}
 });
 
 test("M8.2D Q5 competing development holds share one ₹10 sublimit across activations",async()=>{

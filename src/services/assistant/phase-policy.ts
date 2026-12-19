@@ -14,6 +14,7 @@ export function approval(env:NodeJS.ProcessEnv,phase:Phase,attempt:string,candid
   if (env.APPROVED_CONVERSATION_CANDIDATE!==candidate || env.GUIDE_PHASE_APPROVAL!==scope ||
       env.GUIDE_DIAGNOSTIC_APPROVAL!==diagnosticApproval ||
       env.GUIDE_RETENTION_APPROVAL!==scope+":"+diagnosticApproval+":7d" ||
+      env.GUIDE_OPERATIONS_APPROVAL!==scope+":operations-v2:7d" ||
       env.APPROVED_DIAGNOSTIC_MICRO_INR!==String(bound(phase)) ||
       (phase==="C" && env.GUIDE_FOLLOWUP_REVIEW!==scope+":reference-transfer") ||
       (env.GUIDE_CEILING_APPROVAL && env.GUIDE_CEILING_APPROVAL!==scope+":30000000") ||

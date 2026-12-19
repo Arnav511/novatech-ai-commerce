@@ -1,4 +1,7 @@
 import {randomUUID} from "node:crypto";
+import {writeFileSync} from "node:fs";
+import OpenAI from "openai";
+import {timedTurn,type Monitor} from "@/services/assistant/timing";
 import {expect,test,vi} from "vitest";
 import {emptySearch,type ToolCall} from "@/domain/assistant";
 import {packet,privateText} from "@/domain/guide-semantics";
@@ -9,6 +12,9 @@ import {localTarget,neonTarget} from "@/server/db/connection";
 import {completed,counted,counters,fn,message} from "../responses-fixture";
 
 vi.mock("server-only",()=>({}));
+vi.mock("node:fs",async importOriginal=>({
+  ...await importOriginal<typeof import("node:fs")>(),mkdirSync:vi.fn(),writeFileSync:vi.fn(),
+}));
 const permit={ledger:randomUUID(),activation:randomUUID(),model:mini,version:schedule.version,fx:12000,funded:10000} as const;
 const intent:ToolCall={name:"search_products",args:emptySearch};
 const idle={intent:null};
@@ -164,4 +170,89 @@ test("Q5 no SDK retries or raw upstream error leakage",async()=>{
   const transient=vi.fn(async()=>Response.json({error:{}},{status:503}));
   expect((await request(transient)).retryable).toBe(true);
   expect(transient).toHaveBeenCalledTimes(1);
+});
+
+test.each([
+  ["ECONNRESET","reset",true],["EAI_AGAIN","temporaryDns",true],["ECONNREFUSED","refused",true],
+  ["UND_ERR_CONNECT_TIMEOUT","connectTimeout",true],["ENOTFOUND","dns",false],
+  ["CERT_HAS_EXPIRED","tls",false],["UNABLE_TO_VERIFY_LEAF_SIGNATURE","tls",false],["unknown","transport",false],
+] as const)("Q2 Q5 only verified pre-dispatch causes retry, %s",async(code,reason,retry)=>{
+  const events:NonNullable<Monitor["events"]>=[];
+  const failure=new TypeError("private network error",{cause:Object.assign(new Error("sensitive"),{code})});
+  const transport=vi.fn(async()=>{throw failure;});
+  const result=timedTurn({events},s=>request(transport,idle,s));
+  if (retry) await expect(result).resolves.toMatchObject({retryable:true});
+  else await expect(result).rejects.toMatchObject({code:"UNAVAILABLE"});
+  expect(transport).toHaveBeenCalledTimes(1);
+  expect(events.find(e=>e.stage==="count")).toMatchObject({failure:reason});
+  expect(events.some(e=>e.stage==="dispatch")).toBe(false);
+  expect(JSON.stringify(events)).not.toMatch(/private|sensitive|unit-placeholder|stack/);
+});
+
+test("Q5 SDK timeout, unknown connection, malformed count, permission and billing never request replay",async()=>{
+  for (const [mock,code] of [
+    [async()=>{throw new OpenAI.APIConnectionTimeoutError();},"TIMEOUT"],
+    [async()=>{throw new OpenAI.APIConnectionError({message:"unknown"});},"UNAVAILABLE"],
+    [async()=>Response.json({object:"response.input_tokens",input_tokens:"1"}),"SIZE"],
+    [async()=>Response.json({error:{}},{status:401}),"UNAVAILABLE"],
+    [async()=>Response.json({error:{}},{status:403}),"UNAVAILABLE"],
+    [async()=>Response.json({error:{code:"insufficient_quota"}},{status:503}),"BILLING"],
+    [async()=>Response.json({error:{code:"invalid_api_key"}},{status:503}),"UNAVAILABLE"],
+    [async()=>Response.json({error:{}},{status:429}),"RATE"],
+  ] as const) {
+    const transport=vi.fn(mock);
+    await expect(request(transport)).rejects.toMatchObject({code});
+    expect(transport).toHaveBeenCalledTimes(1);
+  }
+  for (const status of [500,502,503,504])
+    expect((await request(async()=>Response.json({error:{}},{status}))).retryable).toBe(true);
+});
+
+test("Q5 transport evidence is scoped to count, never guard exceptions or dispatched failures",async()=>{
+  const reset=()=>{throw Object.assign(new Error("private"),{code:"ECONNRESET"});};
+  const fetch=vi.fn(async()=>counted());
+  await expect(responsesAdapter(permit,"offline",fetch).request(idle,signal,async()=>reset(),()=>{}))
+    .rejects.toMatchObject({code:"UNAVAILABLE"});
+  expect(fetch).not.toHaveBeenCalled();
+  const events:NonNullable<Monitor["events"]>=[];
+  await expect(timedTurn({events},s=>request(async url=>String(url).endsWith("input_tokens")?counted():reset(),idle,s)))
+    .rejects.toMatchObject({code:"UNAVAILABLE"});
+  expect(events.filter(e=>e.stage==="dispatch")).toHaveLength(1);
+  expect(events.find(e=>e.stage==="generation")?.failure).toBe("reset");
+});
+
+test("Q2 only a separately approved phase retains detailed counting diagnostics",async()=>{
+  for (const operationsV2 of [false,true]) {
+    const transport=async()=>{throw Object.assign(new Error("private failure"),{code:"ECONNRESET"});};
+    const applicationRequestId=randomUUID();
+    await timedTurn({applicationRequestId,operationsV2},s=>request(transport,idle,s));
+    const [path,data,options]=vi.mocked(writeFileSync).mock.lastCall!;
+    expect(path).toBe(".conversation-journal/operations/"+applicationRequestId+".json");
+    expect(options).toMatchObject({flag:"wx",mode:0o600});
+    expect(String(data)).not.toMatch(/private failure|ECONNRESET|unit-placeholder|stack/);
+    const trace=JSON.parse(String(data));
+    if (operationsV2) {
+      expect(trace.version).toBe("operations-v2");
+      expect(trace.events).toContainEqual(expect.objectContaining({stage:"count",failure:"reset"}));
+    } else {
+      expect(trace.version).toBeUndefined();
+      expect(trace.events).toHaveLength(2);
+      expect(String(data)).not.toMatch(/failure|countGuard|prepare|settlement/);
+    }
+  }
+});
+
+test("Q5 injected clocks separate guard, count and generation durations without retaining content",async()=>{
+  const events:NonNullable<Monitor["events"]>=[];
+  let now=0;
+  const transport:typeof fetch=async url=>{
+    const count=String(url).endsWith("input_tokens");
+    now+=count?5269:2051;
+    return count?counted():completed([message(clarify)]);
+  };
+  await timedTurn({events,now:()=>now},s=>responsesAdapter(permit,"offline",transport)
+    .request(idle,s,async()=>{now+=10;},()=>{}));
+  expect(events.filter(e=>e.duration!==undefined).map(e=>[e.stage,e.duration])).toEqual([
+    ["prepare",0],["countGuard",10],["count",5269],["generationGuard",10],["generation",2051],["validate",0],
+  ]);
 });

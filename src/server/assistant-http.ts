@@ -72,7 +72,8 @@ export async function assistantRequest(req:NextRequest,action:Action,id?:string)
     if (action==="turn" || action==="decision") {
       const key=z.uuid().parse(req.headers.get("idempotency-key"));
       const result=action==="turn"?await guideTurn(db,auth,key,turnBody.parse(body),browser?.provider,network,
-        {external:req.signal,applicationRequestId:mode==="live"?requestId:undefined,observe:browser?.observe}):
+        {external:req.signal,applicationRequestId:mode==="live"?requestId:undefined,
+          operationsV2:!!browser?.phase,observe:browser?.observe}):
         await decide(db,auth,z.uuid().parse(id),key,decisionBody.parse(body));
       const response=ok({...result,simulated:mode!=="live",semanticDigest:browser?.diagnostic(),evidence:browser?.evidence()});
       response.headers.set("x-guide-request-id",requestId);

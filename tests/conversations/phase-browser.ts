@@ -5,18 +5,69 @@ import type {CartView} from "@/domain/cart";
 import {evidenceSchema,type Evidence} from "@/domain/guide-diagnostic";
 import {eventLimit,type Phase} from "@/services/assistant/phase-policy";
 import {displayed,product,type Criteria,type Expected} from "./contract";
-import {catalogAssessment,check,knownIds} from "./pilot-assessment";
+import {catalogAssessment,check,knownIds,PilotFailure} from "./pilot-assessment";
 import {classification,scripts,sequence} from "./phases";
 import {phaseFixture} from "./phase-labels";
 import {semanticDigest} from "@/services/assistant/semantic-digest";
 
-export type Meter={cost:number;attempts:number;generations:number;unresolved:number};
+export type Meter={cost:number;attempts:number;generations:number;undispatched:number;unresolved:number};
 export function delta(previous:Meter,now:Meter,text:boolean) {
   const cost=now.cost-previous.cost,gen=now.generations-previous.generations,attempts=now.attempts-previous.attempts;
-  check(!now.unresolved && [cost,gen,attempts].every(Number.isSafeInteger) &&
+  const undispatched=now.undispatched-previous.undispatched;
+  check(previous.unresolved===0 && now.unresolved===0 && [cost,gen,attempts,undispatched].every(Number.isSafeInteger) &&
+    undispatched>=0 && attempts===gen+undispatched &&
     (text?attempts>=gen && attempts<=3 && gen>=0 && gen<=2 && cost>=0 && cost<=gen*eventLimit/2 &&
       (gen===0)===(cost===0):cost===0 && attempts===0 && gen===0),"accounting.delta");
-  return {cost,gen,attempts};
+  return {cost,gen,attempts,undispatched};
+}
+
+// Only take bounded counts from the matching local operation. No trace identifiers,
+// raw errors or provider metadata cross into the phase journal.
+export function reconcileTrace(raw:unknown,usage:ReturnType<typeof delta>) {
+  const data=z.object({version:z.literal("operations-v2"),events:z.array(z.object({
+    stage:z.string(),settlement:z.enum(["metered","undispatched","uncertain"]).optional(),
+    usageId:z.uuid().optional(),attempt:z.int().positive().optional(),elapsed:z.int().nonnegative(),
+  })).max(64)}).safeParse(raw);
+  check(data.success,"measurement.trace");
+  const events=data.data.events;
+  // A duplicated settlement must not compensate for a missing one. Check
+  // sequential attempt boundaries locally, discarding the IDs afterwards.
+  const seen=new Set<string>();
+  let current:string|undefined,counts=0,valid=0,dispatches=0;
+  let step:"reserved"|"counted"|"validated"|"sent"="reserved";
+  for (const e of events) {
+    switch(e.stage) {
+      case "reserve":
+        check(!current && e.usageId && !seen.has(e.usageId) && e.attempt===seen.size+1,"accounting.trace");
+        current=e.usageId;
+        seen.add(current);
+        step="reserved";
+        break;
+      case "count":
+        check(current && step==="reserved","accounting.trace");
+        counts++;
+        step="counted";
+        break;
+      case "countValid":
+        check(current && step==="counted","accounting.trace");
+        valid++;
+        step="validated";
+        break;
+      case "dispatch":
+        check(current && step==="validated","accounting.trace");
+        dispatches++;
+        step="sent";
+        break;
+      case "settle":
+        check(current && e.usageId===current && e.attempt===seen.size &&
+          e.settlement===(step==="sent"?"metered":"undispatched"),"accounting.trace");
+        current=undefined;
+        break;
+    }
+  }
+  check(!current && events.at(-1)?.stage==="result" && seen.size===usage.attempts &&
+    dispatches===usage.gen && seen.size-dispatches===usage.undispatched,"accounting.trace");
+  return {counts,valid,dispatches,serverMs:events.at(-1)!.elapsed};
 }
 
 function requirements(c:Criteria,s:Evidence["effective"]) {
@@ -32,10 +83,12 @@ function requirements(c:Criteria,s:Evidence["effective"]) {
 
 type Result=GuideResult & {evidence?:unknown;semanticDigest?:unknown};
 type Log={stage?:string;usage?:ReturnType<typeof delta>;http?:number;evidence?:Evidence;skus?:string[];
+  pauseMs?:number;preflightMs?:number;secondary?:string;operation?:ReturnType<typeof reconcileTrace>;
   raw?:"exact"|"discrepancy"|"untested";
   catalog?:ReturnType<typeof catalogAssessment>;effective?:"passed"|"failed"|"untested";ms?:number;
   cart?:"passed";action?:"confirm"|"cancel"|"lookup";clarification?:"expected"|"unexpected"};
 type Options={mode:"mock"|"live";phase:Phase;independent:boolean;tokens:string[];codes:string[];
+  trace?:(id:string)=>unknown;
   decision:(id:string,state:"confirm"|"cancel")=>Promise<void>;
   meter:()=>Promise<Meter>;pause:()=>Promise<void>;record:(i:number,j:number,log:Log,status:string)=>void};
 const match=(cart:CartView,e:Expected)=>cart.revision===String(e.revision) &&
@@ -177,14 +230,9 @@ export async function runPhase(browser:Browser,o:Options) {
     const cart=await read(page);
     check(await access(page)===null && cart.revision==="0" && !cart.lines.length,"session.fresh");
   }
-  async function perform(p:Page,e:Expected,log:Log) {
+  async function exchange(p:Page,e:Expected,log:Log,reference:(id:unknown)=>void) {
     const panel=p.getByRole("dialog",{name:"Shopping Guide"});
     const api=origin+"/api/assistant/";
-    if (e.message) await o.pause();
-    await access(p);
-    check(!violation,"privacy.script");
-    delta(previous,await o.meter(),false);
-    const begin=performance.now();
     let answer:Result|undefined;
     if (e.event==="lookup") {
       check(receipt,"authorization.receipt");
@@ -207,14 +255,21 @@ export async function runPhase(browser:Browser,o:Options) {
           await input.press("Enter");
         } else await panel.getByRole("button",{name:e.event==="cancel"?"Cancel":"Confirm addition",exact:true}).click();
       };
-      const [res]=await Promise.all([p.waitForResponse(r=>r.url()===url && r.request().method()==="POST"),submit()]);
+      const response=p.waitForResponse(r=>r.url()===url && r.request().method()==="POST").catch(error=>{
+        if (error instanceof Error && error.name==="TimeoutError") throw new PilotFailure("infrastructure.responseTimeout");
+        throw error;
+      });
+      const [res]=await Promise.all([response,submit()]);
       log.http=res.status();
       if (!res.ok()) {
+        const body=await res.json().catch(()=>null);
+        reference(body?.requestId);
         const err=z.enum(["TIMEOUT","INVALID","UNAVAILABLE","DISABLED","RATE","BILLING","SIZE","BUSY",
-          "STALE","ACCESS","LIMIT","STOCK","PROOF","CANCELED"]).safeParse((await res.json()).code);
+          "STALE","ACCESS","LIMIT","STOCK","PROOF","CANCELED"]).safeParse(body?.code);
         log.stage=err.data??"http";
         check(false,"infrastructure.http");
       }
+      reference(res.headers()["x-guide-request-id"]);
       const a:Result=await res.json();
       check(a.simulated===(o.mode==="mock"),"privacy.mode");
       check(!!a.mutation===e.write && !!a.proposal===e.proposal,"authorization.unexpected");
@@ -243,10 +298,38 @@ export async function runPhase(browser:Browser,o:Options) {
       }
       answer=a;
     }
+    return answer;
+  }
+  async function perform(p:Page,e:Expected,log:Log) {
+    const before=performance.now();
+    if (e.message) await o.pause();
+    const ready=performance.now();
+    log.pauseMs=Math.round(ready-before);
+    await access(p);
+    check(!violation,"privacy.script");
+    delta(previous,await o.meter(),false);
+    const begin=performance.now();
+    log.preflightMs=Math.round(begin-ready);
+    let id:string|undefined;
+    const result=await exchange(p,e,log,value=>{id=z.uuid().safeParse(value).data;})
+      .then(answer=>({ok:true as const,answer}), (error:unknown)=>({ok:false as const,error}));
     log.ms=Math.round(performance.now()-begin);
-    const now=await o.meter();
-    log.usage=delta(previous,now,!!e.message);
-    previous=now;
+    // HTTP errors and timeouts can still have a durable reservation. Account
+    // exactly once, before reporting the original error or evaluating semantics.
+    try {
+      const now=await o.meter();
+      log.usage=delta(previous,now,!!e.message);
+      previous=now;
+      if (e.message && o.mode==="live") {
+        check(id && o.trace,"measurement.trace");
+        log.operation=reconcileTrace(o.trace(id),log.usage);
+      }
+    } catch(error) {
+      if (result.ok) throw error;
+      log.secondary=classification(error);
+    }
+    if (!result.ok) throw result.error;
+    const {answer}=result;
     check(!violation,"privacy.script");
     check(match(await read(p),e),"cart.integrity");
     log.cart="passed";

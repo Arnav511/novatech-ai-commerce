@@ -12,7 +12,11 @@ export async function pilotSnapshot(db:Pick<Client,"query">,ledger:string) {
     (select used_units from bucket where scope='paid-development') as dev,
     (select used_units from bucket where scope='paid-lifetime') as lifetime,
     (select used_units from bucket where scope='paid-day' and window_end>now()) as day,
-    count(*) as attempts,count(*) filter(where input_tokens>0) as generations,
+    count(*) as attempts,count(*) filter(where status='settled' and input_tokens>0) as generations,
+    count(*) filter(where status='settled' and input_tokens=0) as undispatched,
+    count(*) filter(where status='settled' and (billed_micro is null or billed_micro>reserved_micro or
+      (input_tokens=0 and (output_tokens<>0 or billed_micro<>0)) or
+      (input_tokens>0 and billed_micro<=0))) as invalid,
     (select used_units from bucket where scope='paid-evaluation') as evaluation,
     count(*) filter(where status<>'settled' and method is null) as unresolved,
     sum(reserved_micro) filter(where status<>'settled' and method is null) as held,

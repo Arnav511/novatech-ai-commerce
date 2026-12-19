@@ -23,8 +23,9 @@ export function validate(snapshot:Snapshot,active:boolean,phase:Phase,funded:num
   check(row.pinned===active,"campaign.activation");
   check(row.dev!=null && Number.isSafeInteger(dev) && dev>=base && remaining>=0 && dev>=2305080 &&
     +row.evaluation===8485110 && +row.lifetime===dev+Number(row.evaluation) &&
-    audit.microINR===+row.lifetime && !audit.held && audit.unresolved===0 && +row.holds===0 &&
+    audit.microINR===+row.lifetime && !audit.held && audit.unresolved===0 && +row.holds===0 && +row.invalid===0 &&
     dev+remaining<=200000000 && +row.lifetime+remaining<=Math.min(900000000,funded*10000) &&
     +row.day+remaining<=150000000 && remaining<=bound(phase),"accounting.guard");
-  return {cost:audit.microINR,attempts:+row.attempts,generations:+row.generations,unresolved:audit.unresolved};
+  return {cost:audit.microINR,attempts:+row.attempts,generations:+row.generations,
+    undispatched:+row.undispatched,unresolved:audit.unresolved};
 }

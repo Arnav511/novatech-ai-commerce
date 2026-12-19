@@ -4,7 +4,7 @@ import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import { decisionSchema, GuideError, invalid, limits, timeout, toolCall } from "@/domain/assistant";
 import type { Permit } from "./campaign";
-import {providerId,record,requireTime,timer} from "./timing";
+import {abortKind,providerId,record,requireTime,timer,type Failure} from "./timing";
 import {semanticDigest} from "./semantic-digest";
 import {intent as interpretation,privacyVersion,privateText} from "@/domain/guide-semantics";
 import {meaning} from "@/domain/guide-language";
@@ -57,6 +57,30 @@ export type EvaluationProvider={
   permit:Permit;
   request:(input:Input,signal:AbortSignal,check:()=>Promise<void>,dispatched:()=>void)=>Promise<Reply>;
 };
+
+// Classify only an exception actually thrown by the injected HTTP transport.
+// No message matching, and no retry decision from the SDK wrapper alone.
+function networkFailure(error:unknown):Failure {
+  let cause=error;
+  for (let i=0;i<4 && cause && typeof cause==="object";i++) {
+    if (cause instanceof OpenAI.APIConnectionTimeoutError) return "sdkTimeout";
+    if (cause instanceof AggregateError || cause instanceof Error && cause.name==="AbortError") return "transport";
+    const code="code" in cause?cause.code:undefined;
+    if (typeof code==="string") {
+      switch (code) {
+        case "ECONNRESET": return "reset";
+        case "ECONNREFUSED": return "refused";
+        case "EAI_AGAIN": return "temporaryDns";
+        case "ENOTFOUND": case "EAI_NONAME": return "dns";
+        case "UND_ERR_CONNECT_TIMEOUT": return "connectTimeout";
+        default: return /CERT|TLS|SSL|SELF_SIGNED|UNABLE_TO_VERIFY/.test(code)?"tls":"transport";
+      }
+    }
+    cause="cause" in cause?cause.cause:undefined;
+  }
+  return "transport";
+}
+
 export function responsesAdapter(permit:Permit,key:string,transport:typeof fetch=fetch,onSemanticDigest?:(digest:string)=>void):EvaluationProvider {
   return {permit,async request(input,signal,check,dispatched) {
     // Only explicitly injected test transports may rehearse the new boundary offline.
@@ -64,7 +88,8 @@ export function responsesAdapter(permit:Permit,key:string,transport:typeof fetch
     if (input.semantic && (privateText(input.semantic.message) || (!rehearsal &&
         process.env.GUIDE_MESSAGE_APPROVAL!==privacyVersion))) throw unavailable();
     // Project host, logging and retry behavior must not be inherited from SDK environment defaults.
-    let sent=false;
+    let sent=false,countStatus:number|undefined,transportFailure:Failure|undefined;
+    const prepared=timer("prepare");
     const client=new OpenAI({
       apiKey:key,baseURL:"https://api.openai.com/v1",logLevel:"off",maxRetries:0,timeout:12000,
       organization:null,project:null,
@@ -72,22 +97,29 @@ export function responsesAdapter(permit:Permit,key:string,transport:typeof fetch
         const path=String(url);
         const create=path==="https://api.openai.com/v1/responses";
         if (!create && path!=="https://api.openai.com/v1/responses/input_tokens") throw unavailable();
-        await check();
+        const checked=timer(create?"generationGuard":"countGuard");
+        await check().finally(checked);
         signal.throwIfAborted();
+        init?.signal?.throwIfAborted();
         requireTime(create?"dispatch":"count");
         const end=timer(create?"generation":"count");
         if (create) {sent=true;dispatched();record("dispatch");}
         // If fetch ignores cancellation, record elapsed time at the local cutoff.
         let recorded=false;
-        const interrupted=()=>{recorded=true;end();};
+        const interrupted=()=>{recorded=true;end({failure:abortKind()});};
         signal.addEventListener("abort",interrupted,{once:true});
         let res:Response|undefined;
         try {
           res=await transport(url,{...init,redirect:"error"});
+          if (!create) countStatus=res.status;
           return res;
+        } catch (error) {
+          transportFailure=signal.aborted?abortKind():init?.signal?.aborted?"sdkTimeout":networkFailure(error);
+          throw error;
         } finally {
           signal.removeEventListener("abort",interrupted);
-          if (!recorded) end({status:res?.status,providerRequestId:providerId(res?.headers.get("x-request-id"),"request")});
+          if (!recorded) end({status:res?.status,failure:res?res.ok?undefined:"http":transportFailure,
+            providerRequestId:providerId(res?.headers.get("x-request-id"),"request")});
         }
       },
     });
@@ -95,15 +127,18 @@ export function responsesAdapter(permit:Permit,key:string,transport:typeof fetch
     const body=payload(input,permit.model);
     const {model,input:items,instructions,reasoning,tools,tool_choice,text,parallel_tool_calls}=body;
     const options={signal,maxRetries:0};
+    prepared();
     try {
       signal.throwIfAborted();
       const counter=await client.responses.inputTokens.count({
         model,input:items,instructions,reasoning,tools,tool_choice,text,parallel_tool_calls,
       },options);
-      if (counter.object!=="response.input_tokens" || !Number.isSafeInteger(counter.input_tokens) ||
+      if (counter?.object!=="response.input_tokens" || !Number.isSafeInteger(counter.input_tokens) ||
         counter.input_tokens<1 || counter.input_tokens>limits.input) {
+        record("failure",{failure:counter?.input_tokens>limits.input?"oversize":"invalidCount"});
         throw new GuideError("SIZE",422,"Input count unavailable or too large. Simplify the request.");
       }
+      record("countValid");
       const response=await client.responses.create(body,options);
       const validated=timer("validate");
       const decoded=(()=>{try {return decode(response,input,counter.input_tokens,permit);}
@@ -112,16 +147,33 @@ export function responsesAdapter(permit:Permit,key:string,transport:typeof fetch
         onSemanticDigest(semanticDigest(interpretation.parse(decoded.output)));
       return decoded;
     } catch (error) {
-      if (signal.aborted || error instanceof OpenAI.APIConnectionTimeoutError) throw timeout();
+      if (signal.aborted) throw timeout();
+      if (error instanceof OpenAI.APIConnectionTimeoutError || transportFailure==="sdkTimeout") {
+        record("failure",{failure:"sdkTimeout"});
+        throw timeout();
+      }
       if (error instanceof GuideError) throw error;
       if (error instanceof Error && error.cause instanceof GuideError) throw error.cause;
       if (error instanceof OpenAI.APIError) {
         const billing=["insufficient_quota","billing_hard_limit_reached"].includes(error.code??"") || error.status===402;
-        if (billing) throw new GuideError("BILLING",503,"Check the project billing and limits.");
-        // Only retry a transient count failure. An uncertain generation is never replayed.
-        if (!sent && error.status && [500,502,503,504].includes(error.status)) return {output:null,retryable:true};
-        if (error.status===429) throw new GuideError("RATE",429,"Provider rate limit reached. Pause evaluation.");
+        if (billing) {
+          record("failure",{failure:"billing"});
+          throw new GuideError("BILLING",503,"Check the project billing and limits.");
+        }
+        if (error.status===429 || error.code==="rate_limit_exceeded") {
+          record("failure",{failure:"rate"});
+          throw new GuideError("RATE",429,"Provider rate limit reached. Pause evaluation.");
+        }
+        if (error.status===401 || error.status===403) record("failure",{failure:"permission"});
+        const temporaryHttp=countStatus!==undefined && error.status===countStatus && [500,502,503,504].includes(countStatus) &&
+          (error.code==null || ["server_error","internal_server_error","service_unavailable"].includes(error.code));
+        const temporaryNetwork=error instanceof OpenAI.APIConnectionError && !countStatus &&
+          (transportFailure==="reset" || transportFailure==="refused" ||
+            transportFailure==="temporaryDns" || transportFailure==="connectTimeout");
+        if (!sent && (temporaryHttp || temporaryNetwork)) return {output:null,retryable:true};
       }
+      if (!transportFailure && !(error instanceof OpenAI.APIError))
+        record("failure",{failure:sent?"invalidGeneration":"invalidCount"});
       throw unavailable();
     }
   }};

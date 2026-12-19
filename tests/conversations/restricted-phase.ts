@@ -3,6 +3,7 @@ import {execFileSync,spawn} from "node:child_process";
 import {setTimeout as wait} from "node:timers/promises";
 import {createServer} from "node:net";
 import {once} from "node:events";
+import {readFileSync} from "node:fs";
 import {chromium} from "@playwright/test";
 import {z} from "zod";
 import {privacyVersion} from "@/domain/guide-semantics";
@@ -15,7 +16,7 @@ import {beginAttempt} from "./journal";
 import {pilotSnapshot} from "./accounting";
 import {candidate,records} from "./contract";
 import {check} from "./pilot-assessment";
-import {classification,scripts,sessions} from "./phases";
+import {classification,incident,scripts,sessions} from "./phases";
 import {delta,runPhase} from "./phase-browser";
 import {validate,verifyAction} from "./phase-accounting";
 
@@ -57,11 +58,12 @@ async function main() {
     check(variants.rowCount===records.length && records.every(v=>variants.rows.some(r=>r.sku===v.sku &&
       r.name===v.name && r.currency==="INR" && r.stock===v.stock && Number(r.price_paise)===v.paise)),"candidate.catalog");
     const start=Number(initial.row.dev);
-    const put=beginAttempt("phase-"+phase,attempt,initial.audit);
+    const put=beginAttempt("phase-"+phase,attempt,initial.audit,undefined,"shopping-measurement-v5");
+    const failures=incident();
     let results=scripts(phase).map(row=>row.map(()=>"untested"));
     try {
       const expiresAt=new Date(Date.now()+7*86400000).toISOString();
-      put("scope",{head:head(),cap,start,bound:bound(phase),independent,diagnostic:"public-six-v3",
+      put("scope",{head:head(),cap,start,bound:bound(phase),independent,diagnostic:"public-six-v3",operations:"operations-v2",
         review:phase==="C"?"reference-transfer":undefined,expiresAt});
       const permit=await activate(db,policy);
       try {
@@ -99,24 +101,35 @@ async function main() {
             };
             delta(last,await meter(),false);
             results=await runPhase(browser,{mode:"live",phase,independent,codes:invites.map(v=>v.code),
+              trace:id=>{
+                try {
+                  const trace=JSON.parse(readFileSync(".conversation-journal/operations/"+z.uuid().parse(id)+".json","utf8"));
+                  return trace.applicationRequestId===id?trace:undefined;
+                } catch {return;}
+              },
               decision:(id,state)=>verifyAction(lock,id,state),
               tokens:cases.map(v=>v.token),pause:()=>wait(16000),meter,record:(i,j,log,status)=>{
+                failures.note(status);
+                failures.note(log.secondary);
                 const file="event-"+(i+1)+"-"+(j+1);
                 const {evidence,...summary}=log;
                 if (evidence) put(file+".v3",{expiresAt,evidence});
                 put(file,{...summary,status});
                 if (log.usage) last={cost:last.cost+log.usage.cost,attempts:last.attempts+log.usage.attempts,
+                  undispatched:last.undispatched+log.usage.undispatched,
                   generations:last.generations+log.usage.gen,unresolved:0};
               }});
             put("outcomes",{results});
             delta(last,await meter(),false);
-          } finally {await browser.close();}
+          } catch(error) {failures.note(classification(error));throw error;}
+          finally {await browser.close();}
         } finally {
           process.off("SIGINT",stop);
           process.off("SIGTERM",stop);
           if (child.exitCode===null) child.kill();
         }
-      } finally {await disable(db,permit);}
+      } catch(error) {failures.note(classification(error));throw error;}
+      finally {await disable(db,permit);}
       const final=await snapshot();
       delta(last,validate(final,false,phase,policy.funded,cap,start),false);
       check(results.flat().every(v=>v==="passed"),"phase.failed");
@@ -124,7 +137,12 @@ async function main() {
       console.info("Completed",phase,attempt,"accounted delta",last.cost-initial.audit.microINR);
     } catch(error) {
       const final=await snapshot().catch(()=>undefined);
-      put("failed",{status:"failed",results,reason:classification(error),final:final?.audit??null});
+      failures.note(classification(error));
+      if (final) {
+        try {delta(last,validate(final,false,phase,policy.funded,cap,start),false);}
+        catch(problem) {failures.note(classification(problem));}
+      } else failures.note("accounting.snapshot");
+      put("failed",{status:"failed",results,...failures.report(),final:final?.audit??null});
       throw error;
     }
   } finally {lock.release(true);await db.$client.end();}

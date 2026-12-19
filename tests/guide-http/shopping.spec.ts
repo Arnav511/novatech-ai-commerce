@@ -2,10 +2,12 @@ import {execFileSync} from "node:child_process";
 import {expect,test} from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 
-function fixture(command:"next-minute"|"stop") {
+function fixture(command:"next-minute"|"disable"|"stop") {
   execFileSync(process.execPath,["--env-file-if-exists=.env.local","--conditions=react-server","--import","tsx",
     "tests/guide-http/control.ts",command]);
 }
+
+test.afterEach(()=>fixture("stop"));
 
 test("M8.2D A1–A4 Q1–Q3 Q5 offline Responses, explicit consent and emergency stop",async({page,baseURL})=>{
   test.setTimeout(120000);
@@ -126,7 +128,7 @@ test("M8.2D A1–A4 Q1–Q3 Q5 offline Responses, explicit consent and emergency
   await expect(panel.getByRole("status")).toContainText("unavailable");
   await reset.click();
   await expect(input).toBeFocused();
-  fixture("stop");
+  fixture("disable");
   await ask("Add one KB-BLUE",503);
   await page.keyboard.press("Escape");
   await guide.click();

@@ -51,7 +51,18 @@ export function sessions(phase:Phase,invites:string[],token=()=>randomBytes(32).
 }
 
 export function classification(error:unknown) {
-  return error instanceof PilotFailure?error.assertion:"infrastructure.failure";
+  return error instanceof PilotFailure?error.assertion:error instanceof Error && error.name==="TimeoutError"?
+    "infrastructure.browserTimeout":"infrastructure.failure";
+}
+export function incident() {
+  const reasons=new Set<string>();
+  function note(reason?:string) {
+    if (reason && reason!=="passed" && !(reason==="phase.failed" && reasons.size)) reasons.add(reason);
+  }
+  return {note,report(){
+    const [reason,...secondary]=reasons;
+    return {reason,secondary};
+  }};
 }
 const safe=new Set(["semantic.requirements","reference.identity","reference.fact","reference.comparison",
   "catalog.eligibility","catalog.coverage","catalog.ranking","state.unexpectedClarification",

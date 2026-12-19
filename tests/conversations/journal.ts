@@ -31,7 +31,7 @@ export function reviewAttempt(attempt:string,reviewId:string,base=root) {
     interrupted:!existsSync(join(dir,"failed.json"))});
 }
 
-export function beginAttempt(id:string,attempt:string,initial:Audit,base=root) {
+export function beginAttempt(id:string,attempt:string,initial:Audit,base=root,measurement:string=version) {
   z.uuid().parse(attempt);
   const legacy=read(join(base,"legacy-R01.json"));
   requireSafe(legacy.status==="failed" && legacy.candidate===original && z.uuid().safeParse(legacy.reviewId).success);
@@ -45,7 +45,7 @@ export function beginAttempt(id:string,attempt:string,initial:Audit,base=root) {
   }
   const dir=join(base,attempt);
   mkdirSync(dir); // O_EXCL equivalent for this identity, even across case IDs.
-  const meta={candidate,id,attempt,initial,measurement:version};
+  const meta={candidate,id,attempt,initial,measurement};
   const put=(key:string,data:object)=>save(join(dir,key+".json"),{...meta,...data,at:new Date().toISOString()});
   put("started",{status:"started"});
   return put;

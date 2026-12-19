@@ -4,6 +4,89 @@
 
 [Requirements](product-requirements.md), [D1–D8](requirements-review.md) and [P1–P6](technical-planning.md#decision-record) govern implementation. Introduce entities only as milestones need them, starting with catalog persistence in M2. Deliberate cart opening and successful modification renew inactivity expiry. Plan an early preview after M3 subject to hosting approval. Visual decisions remain owner-led. The approval record in technical planning supersedes earlier proposal wording.
 
+## M8.2E.6C · Counting reliability and phase accounting · 19 December 2026
+
+**Offline correction for A1–A4, D4, D7–D8, G3, Q1–Q2 and Q5–Q7.** This section supersedes the 6A launch instructions. No new live approval, financial change or historical acknowledgement. Keep browser-v7, nova-catalog-v1, gpt-5.4-mini-2026-03-17, reasoning none, screened-message-v1 and public-six-v3. The runtime changes invalidate old approvals. Phase measurements now use shopping-measurement-v5. The legacy pilots keep v4.
+
+### Owner incident and evidence
+
+The owner ran public Phase A attempt `4fa90050-e055-41d9-afa3-8dbd9ec8fc22` at `4e61634fe47a181b24718f6ca63225f687586ade`. The event records have no application request ID. Attribution rests on the two owner-authorized traces, matching chronological windows, the exact usage of the two reservations linked by those traces and the matching whole-attempt delta. There is no direct event-to-request foreign key. No provider identity, private conversation or unrelated case is needed.
+
+| Observation | Discovery | DPI comparison |
+|---|---:|---:|
+| Trace start UTC, 19 December | 06:51:04.111 | 06:51:28.872 |
+| Browser event recorded UTC | 06:51:12.264 | 06:51:29.394 |
+| HTTP and server elapsed | 200, 7,632 ms | 503 UNAVAILABLE, 486 ms |
+| Count transport duration and status | 5,269 ms, 200 | 139 ms, absent |
+| Generation dispatches | 1 | 0 |
+| Input / cached / output tokens | 689 / 0 / 170 | 0 / 0 / 0 |
+| Reservation / accounted micro-INR | 630,000 / 153,810 | 630,000 / 0 |
+
+Discovery passed effective requirements, MS-AIM then MS-SWIFT eligibility, coverage, ranking, order and cart checks despite an exact interpretation discrepancy. Comparison stopped before interpretation, catalog execution or cart action. No later event was exercised. Its reserve ended at 321 ms, count at 474 ms, settlement at 484 ms and failure persistence and result at 486 ms, leaving 11,514 ms. No evidence of a generation timeout or model comparison defect.
+
+The journal gap is 17,130 ms. The second trace starts 16,608 ms after the first event file, runs 486 ms and ends 36 ms before the failure file. The live driver deliberately waits 16,000 ms before **every text** to respect quotas. That accounts for most of the gap. The timer's actual overshoot, session checks, Git and ledger checks, form submission, route startup and transport were not individually measured in the old run. The remaining 608 ms before server timing cannot be apportioned exactly. Event one measured 8,337 ms in the browser. Its stopwatch began before server admission and excluded the initial pause.
+
+**Primary failure.** The transport timer ended without a returned Response. The old adapter mapped an SDK-wrapped connection failure without an HTTP status to UNAVAILABLE. It offered retries only for selected count HTTP statuses. Abort could also end a timer without status, but the completed failure trace, HTTP code and remaining deadline do not establish cancellation. A reset reproduces this shape offline. The historical exception was never stored, so reset, DNS, TLS and other connection causes cannot be distinguished retrospectively.
+
+**Secondary failure.** The old browser driver threw on 503 before sampling its meter. The final idle check saw one extra reservation even though money and generation counts matched. That assertion correctly detected a stale baseline and then obscured the HTTP cause. The underlying settlement was correct. The original input-positive query did not count this zero-token row as a generation. The two additional settled attempts explain 157 → 159, with 158 metered generations in the final ledger and one older conservatively resolved row outside the settled total. Do not reapply the ₹0.63 disposition.
+
+### Recovery, accounting and diagnostics
+
+- [Responses adapter](../src/services/assistant/responses.ts) keeps exact remote counting. Each SDK operation has zero SDK retries. Only a failure observed inside count transport can qualify. Inspect up to four causes, never match messages. Allow reset, refusal, temporary DNS or connect timeout wrapped as a connection error, or matching count HTTP 500/502/503/504 with a generic server code. Refuse ambiguous aggregates, unknown transport failures, permanent DNS, TLS, malformed or excessive counts, billing, authentication, permission, rate limits, aborted requests, exhausted deadlines and dispatched generations.
+- [Guide dispatch](../src/services/assistant/guide.ts) owns the retry. One retry allowance, no additional sleep or browser resubmission. A single semantic count can therefore try twice. A two-generation proposal can use three total counts across both calls. Each attempt revalidates the session, authorization, campaign and full financial reservation. Recheck every outbound operation. Keep the 6,750 / 6,500 / 5,500 ms remaining-time floors for reservation, counting and dispatch and 12 / 14 / 17 s server, UI and browser deadlines. No transaction spans provider I/O. Settle once even if subsequent validation fails. An unverified dispatched generation retains the entire hold and blocks further activity.
+- A reservation attempt is a durable usage row, including a later zero settlement. A count attempt enters the count transport. A successful count passes object, integer and size checks. Dispatch marks the boundary immediately before generation transport, even if upstream completion is unknown. A metered completion has a settled positive input count and verified usage, even for unusable model content. An undispatched settlement has zero tokens and zero charge. Uncertain means dispatched without verified usage. Accounted cost includes metered settlements and each effective resolution once, with unresolved holds still encumbering capacity.
+- [Phase runner](../tests/conversations/phase-browser.ts) measures deliberate pacing, preflight and browser operation separately on success and failure. Each submitted event samples its post-event ledger even on 503 or timeout. Advance only by a validated delta. Require reservations = metered + undispatched, 0–3 reservations and 0–2 metered generations per text, no negative movement, consistent bounded money, no unresolved holds and zero movement on all non-text events. Compare live event counts to the corresponding operation trace using the application request UUID in memory. Missing or inconsistent evidence fails closed. Check the phase and cumulative limits before and after execution. Preserve the primary failure, independent secondary failures, blocked dependencies and untested sessions. Do not continue through infrastructure or accounting errors.
+- **New local approval required.** Operations-v2 adds request preparation and per-call database guard timing, count validation, finite failure categories and settlement state to the local trace. Keep existing restricted files under `.conversation-journal/operations/`. The separate attempt journal keeps bounded counters and durations, failure classifications and the existing v3 sidecars. Never copy network exceptions, stack traces, raw content, headers, provider IDs, credentials or proofs into phase reports. Legacy traces retain the original projection. No change to provider input, screening or the model schema. For new phases separately approve `GUIDE_OPERATIONS_APPROVAL` equal to the candidate/phase/attempt scope plus `:operations-v2:7d`. Keep new detailed traces and v3 sidecars owner-only, unsynced and under a seven-day maximum with owner-managed expiry. No automatic deletion. Preserve the durable accounting and attempt index. Historical evidence remains under its original policy.
+
+### Latency and alternatives
+
+The first reservation ended at 155 ms. Of the 5,323 ms to count completion, 54 ms preceded transport. The measured 5,269 ms covers the transport wait for a Response, including any connection setup. It cannot split network and upstream work. Dispatch followed 19 ms later. Generation transport took 2,051 ms. Catalog and persistence timers recorded 22 and 8 ms. The database guard runs outside transport. Admission loads and locks the guest and prior context. Post-wait revalidation protects against stale results and revocation. There is no catalog lookup before this semantic count. No evidence implicates Next.js compilation in the measured transport time.
+
+The SDK client is scoped to one adapter request with isolated cancellation, permit and dispatch callbacks. Count and generation share that client and the underlying fetch implementation. Client construction does not establish whether a socket was reused. No new pool, client cache, prompt change or deadline extension. The synthetic first A discovery serialized 3,535 count bytes and 3,598 generation bytes. Seven injected SDK calls in one Node process with empty guards measured 52 ms on the first pass and 5–10 ms thereafter, including 14 ms then 1–2 ms preparation. These local samples exclude network, database, browser and Next.js startup. A separate local PostgreSQL run with a simulated reset took 193 ms end-to-end. Reservations took 17 and 20 ms, count guards 11 ms each, generation guard 12 ms, settlements 8 and 7 ms and two catalog checks 21 and 20 ms. These timings include a different fixture with local revalidation. Neither sample predicts live performance.
+
+| Architecture | Trade-off and decision |
+|---|---|
+| A. Original exact remote count | Exact model-aware admission, but a serial network dependency and limited HTTP-only recovery. |
+| B. Exact count with bounded recovery | Selected. Same cap and provider payload, one eligible pre-dispatch retry. A transient failure can consume another reservation and part of the same deadline. |
+| C. Conservative local bound | Would remove one network wait. No proven bound here for provider framing, tool definitions, structured schemas and tokenizer changes. Serialized byte length alone cannot guarantee admission. Defer. |
+| D. Alternative reservation | Reserving after counting would avoid zero-cost rows but could send data before financial admission. A reusable turn hold could reduce writes but needs durable per-dispatch tracking, crash recovery and atomic repricing. Keep separate, short, full reservations. |
+
+
+### Owner review only · no execution approval
+
+Candidate **shopping-conversations-v1/nova-catalog-v1/gpt-5.4-mini-2026-03-17/none/browser-v7/screened-message-v1/8541d1bea0bfbe640941e41f585849a2219decd94da4918a0225f2508e7d5a36**. Pin the checkpoint commit separately because runner and evidence changes are outside the runtime fingerprint.
+
+The restricted read-only snapshot shows 71,989 → 72,678 input and 6,817 → 6,987 output tokens, ₹10.790190 → ₹10.944000 lifetime and ₹2.305080 → ₹2.458890 development. Evaluation remains ₹8.485110. The pinned campaign was inactive with zero outstanding holds and zero effectively unresolved usage. These are local estimates, not an invoice. The existing **₹10 cumulative browser-development guard leaves ₹7.541110**. The ₹7.560000 Phase A bound exceeds it by ₹0.018890. A zero-cost undispatched reservation still requires room for a full hold before counting.
+
+Use a private interactive PowerShell terminal and the existing pinned, key-free .env.local. Inspect locally only. The last command requires a terminal and prints private ledger references. Do not redirect, publish or paste its output.
+
+~~~powershell
+Set-Location -LiteralPath 'D:\Build With Codex\AI E-Commerce Website'
+$env:AI_ENABLED = 'false'
+$env:ASSISTANT_MODE = 'disabled'
+Remove-Item Env:OPENAI_API_KEY -ErrorAction SilentlyContinue
+git status --short --branch
+git rev-parse HEAD
+git show --stat -1
+node --import tsx -e "console.log(require('./tests/conversations/contract.ts').candidate)"
+if ($LASTEXITCODE) { throw 'Cannot verify candidate' }
+Get-Acl -LiteralPath '.conversation-journal' | Format-List Owner,Access
+$attempt = '4fa90050-e055-41d9-afa3-8dbd9ec8fc22'
+Get-Content -Raw -LiteralPath ".conversation-journal/attempts/$attempt/failed.json" |
+  ConvertFrom-Json | Select-Object reason,results,final | ConvertTo-Json -Depth 5
+Test-Path -LiteralPath ".conversation-journal/attempts/$attempt/reviewed.json"
+npm.cmd run evaluate -- report
+if ($LASTEXITCODE) { throw 'Report failed' }
+node --env-file=.env.local --conditions=react-server --import tsx scripts/usage-review.ts inspect
+if ($LASTEXITCODE) { throw 'Ledger inspection failed' }
+~~~
+
+**Stop here.** No launch or acknowledgement is part of inspection. Check the branch, reviewed commit, fingerprint, absence of operators, inactive pin, funding and current project usage. Verify the older conservative entry is still accounted once. If an actual hold or discrepancy appears, stop and reconcile it against independent evidence with separate authorization. A missing count status alone never authorizes releasing a generation hold.
+
+**Next proposal.** Prefer a separately reviewed, newly identified two-text discovery → DPI comparison probe in a fresh session. At most six counts, four generations and ₹2.52, leaving ₹5.021110 of today's allowance at maximum cost. Expect one generation per text and zero writes. Require verified eligibility, correct DPI attribution to displayed items, complete matched traces, balanced ledger, no unresolved usage and disabled campaign on exit. Stop on the first failure, preserve both causes and never resume the old ID. The current closed runner does **not** offer this subset. It requires separate script, cap and review work before launch. Do not cut short an approved full run to simulate a smaller bound or repurpose Phase C.
+
+The alternative is a new full A run only after a separate explicit ceiling decision. The existing optional ₹30 cumulative control needs its own approval and remains off. Before either path require historical failure review and a separate write-once acknowledgement, fresh commit/candidate and attempt approval, operator consent, seven-day v3 and operations-v2 retention approvals, verified free counting, current pricing, model access, project privacy settings and funded headroom. Do not grant continuation by default. The earlier 6A examples below are historical and cannot authorize this candidate.
+
 ## M8.2E.6A · Restricted public phases · 17 December 2026
 
 **Offline preparation only.** A1–A4, G3, D4, D7–D8, Q1–Q3, Q5–Q7. The following supersedes the two-session proposal below for future runs. Prior results and approvals stay tied to their original candidates. The owner has not authorized a live run, new retention or higher ceiling. This is public diagnostic evidence. It cannot establish independent generalization or replace Q6.

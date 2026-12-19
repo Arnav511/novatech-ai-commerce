@@ -17,42 +17,40 @@ import {activate,disable,mini,schedule} from "@/services/assistant/campaign";
 async function main(){
   const mode=process.argv[2];
   const phase=phaseId.safeParse(process.env.PW_GUIDE_HTTP).data;
-  // The public release fixture already has historical mock usage. Shadow the
-  // assistant tables as in the integration suite, never zero existing counters.
+  // All mocked HTTP suites use per-run assistant tables. Keep the shared
+  // release fixture's historical counters intact even for legacy pilots.
+  if (!process.env.PW_HTTP_INVITE || process.env.OPENAI_API_KEY) throw new Error();
   const schema="phase_"+key(0,"token").slice(0,24);
-  if (phase) {
-    if (!process.env.PW_HTTP_INVITE || process.env.OPENAI_API_KEY) throw new Error();
-    process.env.PGOPTIONS="-c search_path="+schema+",public";
-  }
+  process.env.PGOPTIONS="-c search_path="+schema+",public";
   const db=connect("release-test");
   try {
-    if (phase) {
-      const pool=db.$client;
-      if (mode==="start") {
-        if (process.env.PW_CART_TEST!=="1" || process.env.PW_RELEASE!=="1") throw new Error();
-        await pool.query("create schema "+schema);
-        if ((await pool.query("select current_schema() as name")).rows[0].name!==schema) throw new Error();
-        const migration=async(name:string)=>readFile("drizzle/"+name+".sql","utf8");
-        await pool.query((await migration("0002_assistant_foundation")).replace(/"public"\.(?!"guest")/g,schema+"."));
-        await pool.query("create table receipt (like public.receipt including all); alter table receipt drop column authorization_id");
-        await pool.query((await migration("0003_guide_authorization")).replace(/"public"\.(?="turn"|"authorization")/g,schema+"."));
-        await pool.query(await migration("0004_provider_readiness"));
-        await pool.query((await migration("0005_usage_resolution")).replaceAll('"public".',schema+'.'));
-      }
+    const pool=db.$client;
+    if (mode==="start") {
+      if (process.env.PW_CART_TEST!=="1" || process.env.PW_RELEASE!=="1") throw new Error();
+      await pool.query("create schema "+schema);
       if ((await pool.query("select current_schema() as name")).rows[0].name!==schema) throw new Error();
-      if (mode==="stop") {
-        await disable(db);
-        await pool.query("drop schema "+schema+" cascade");
-        return;
-      }
+      const migration=async(name:string)=>readFile("drizzle/"+name+".sql","utf8");
+      await pool.query((await migration("0002_assistant_foundation")).replace(/"public"\.(?!"guest")/g,schema+"."));
+      await pool.query("create table receipt (like public.receipt including all); alter table receipt drop column authorization_id");
+      await pool.query((await migration("0003_guide_authorization")).replace(/"public"\.(?="turn"|"authorization")/g,schema+"."));
+      await pool.query(await migration("0004_provider_readiness"));
+      await pool.query((await migration("0005_usage_resolution")).replaceAll('"public".',schema+'.'));
     }
-    if (mode==="stop") return await disable(db);
+    if ((await pool.query("select current_schema() as name")).rows[0].name!==schema) throw new Error();
+    if (mode==="stop") {
+      await disable(db);
+      await pool.query("drop schema "+schema+" cascade");
+      return;
+    }
+    if (mode==="disable") return await disable(db);
     if (phase && (mode==="confirm" || mode==="cancel")) {
       await verifyAction(db.$client,process.env.PW_ACTION!,mode);
       return;
     }
     if (mode==="audit") {
-      const result=await db.execute(sql`select count(*) as attempts,count(*) filter(where input_tokens>0) as generations,
+      const result=await db.execute(sql`select count(*) as attempts,count(*) filter(where status='settled' and input_tokens>0) as generations,
+        count(*) filter(where status='settled' and input_tokens=0) as undispatched,
+        coalesce((select sum(held_units) from bucket where scope like 'paid-%'),0) as held,
         coalesce(sum(billed_micro),0) as cost,count(*) filter(where status<>'settled') as unresolved
         from usage where not simulated`);
       console.log(JSON.stringify(result.rows[0]));
@@ -75,6 +73,7 @@ async function main(){
       const attempt=randomUUID(),scope=[candidate,phase,attempt].join(":");
       let i=0;
       Object.assign(process.env,{GUIDE_PHASE_APPROVAL:scope,GUIDE_DIAGNOSTIC_APPROVAL:"public-six-v3",
+        GUIDE_OPERATIONS_APPROVAL:scope+":operations-v2:7d",
         APPROVED_CONVERSATION_CANDIDATE:candidate,GUIDE_RETENTION_APPROVAL:scope+":public-six-v3:7d",
         APPROVED_DIAGNOSTIC_MICRO_INR:String(bound(phase)),GUIDE_CEILING_APPROVAL:scope+":30000000",
         GUIDE_FOLLOWUP_REVIEW:scope+":reference-transfer",GUIDE_PHASE_CONFIG:JSON.stringify({

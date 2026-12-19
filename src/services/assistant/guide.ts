@@ -23,7 +23,7 @@ import {issue,recoverTurn} from "./actions";
 import {mac} from "@/server/security/guest";
 import {active,latest,type Auth} from "./access";
 import {reserve,settle,syntheticRates,traffic,type Tx} from "./meter";
-import {clarify,checkSize,fakeProvider,payload,unavailable,type Provider,type Input} from "./provider";
+import {clarify,checkSize,fakeProvider,payload,unavailable,type Provider,type Input,type Reply} from "./provider";
 import {eligible,execute,summarize,type Evidence} from "./tools";
 
 import {guard,closed} from "./campaign";
@@ -110,26 +110,35 @@ async function dispatch(db:Database,auth:Auth,id:string,provider:Adapter,input:I
   const abort=()=>rejectTimeout(timeout());
   let rejectTimeout:(error:Error)=>void;
   const deadline=new Promise<never>((_,reject)=>{rejectTimeout=reject;});
+  async function finish(reply?:Reply) {
+    const end=timer("settle");
+    try {
+      const known=await settle(db,usageId,sent?reply?.usage:"undispatched",live?.permit);
+      end({usageId,attempt,settlement:!known?"uncertain":sent?"metered":"undispatched"});
+      return known;
+    } catch {
+      end({usageId,attempt,failure:"settlement"});
+      throw unavailable();
+    }
+  }
+  let reply:Reply;
   try {
     if (signal.aborted) throw timeout();
     signal.addEventListener("abort",abort,{once:true});
     requireTime("count");
     const request=typeof provider==="function" ? provider(structuredClone(input),signal) :
       provider.request(structuredClone(input),signal,check,()=>{sent=true;});
-    const reply=await Promise.race([request,deadline]);
-    const settled=timer("settle");
-    if (!await settle(db,usageId,sent?reply.usage:"undispatched",live?.permit)) throw unavailable();
-    settled({usageId,attempt});
-    requireTime("commit");
-    if (live && !reply.retryable && (!sent || !reply.output)) throw invalid();
-    return reply;
+    reply=await Promise.race([request,deadline]);
   } catch (error) {
-    const ended=timer("settle");
-    await settle(db,usageId,sent?undefined:"undispatched",live?.permit);
-    ended({usageId,attempt});
+    await finish();
     if (live && error instanceof GuideError) throw error;
     throw error instanceof GuideError && error.code==="TIMEOUT"?timeout():unavailable();
   } finally {signal.removeEventListener("abort",abort);}
+  // A validation or deadline failure after settlement must never resettle a row.
+  if (!await finish(reply)) throw unavailable();
+  requireTime("commit");
+  if (live && (reply.retryable?sent:!sent || !reply.output)) throw invalid();
+  return reply;
 }
 
 async function run(db:Database,auth:Auth,id:string,provider:Adapter,search:Search,intent:ToolCall|null,signal:AbortSignal) {

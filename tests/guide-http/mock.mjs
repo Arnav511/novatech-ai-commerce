@@ -3,11 +3,23 @@ import {require as loadFixture} from "tsx/cjs/api";
 const {simulatePacket,simulatedMeaning}=loadFixture("../../src/services/assistant/simulated-language.ts",import.meta.url);
 const {simulatedFragment}=loadFixture("../../src/domain/shopping-intent.ts",import.meta.url);
 const {diagnosticFixture}=loadFixture("../conversations/diagnostics.ts",import.meta.url);
+let counts=0;
 globalThis.guideFixture=async (url,init)=>{
   const items=JSON.parse(init.body).input;
   const call=JSON.parse(items[0].content);
   if (call?.args?.keywords?.includes("music")) return Response.json({error:{}},{status:503});
-  if (String(url).endsWith("input_tokens")) return Response.json({object:"response.input_tokens",input_tokens:100});
+  if (String(url).endsWith("input_tokens")) {
+    const phase=process.env.PW_GUIDE_HTTP;
+    const fault=process.env.PW_PHASE_FAULT;
+    const target=phase==="A"?2:1;
+    counts++;
+    if (/^[ABC]$/.test(phase??"") && (counts===target && fault==="once" ||
+        counts>=target && ["permanent","repeated","accounting"].includes(fault))) {
+      const code=fault==="repeated" || fault==="once"?"ECONNRESET":"ENOTFOUND";
+      throw new TypeError("offline fixture",{cause:Object.assign(new Error("private fixture"),{code})});
+    }
+    return Response.json({object:"response.input_tokens",input_tokens:100});
+  }
   const phase=call?.message && /^[ABC]$/.test(process.env.PW_GUIDE_HTTP??"") ?
     loadFixture("../conversations/phase-labels.ts",import.meta.url).phaseFixture(call.message):undefined;
   const fragment=call?.message?(phase??diagnosticFixture(call)??simulatePacket(call)):call?.tokens?simulatedMeaning(call):call?.words && simulatedFragment(call);
