@@ -38,7 +38,7 @@ export type Frame={
 
 export function shoppingFrame(message:string,context:Context):Frame|undefined {
   const terms=context.terms??[];
-  if (!terms.length || unsafe.test(message)) return;
+  if ((!terms.length && !context.draft?.target) || unsafe.test(message)) return;
   let text=message.trim().toLowerCase().replace(/[.!?]$/,"").replace(/i'd/g,"id");
   for (const [index,t] of terms.entries()) {
     if (t.name) text=text.replaceAll(t.name.toLowerCase(),ordinals[index]);
@@ -137,7 +137,7 @@ function choose(context:Context,f:Pick<Fragment,"position"|"colour"|"relative">)
     choices=choices.filter(t=>t.sku===selected?.sku);
   }
   if (f.colour) {
-    if (previous && !f.position && !f.relative) choices=choices.filter(t=>t.product===previous.product);
+    if (previous && !f.position && !f.relative) choices=[previous];
     choices=all.filter(c=>choices.some(t=>t.product===c.product) && c.option===f.colour);
   } else if (previous && !f.position && !f.relative) choices=[previous];
   if (f.relative==="cheapest" && choices.length) {

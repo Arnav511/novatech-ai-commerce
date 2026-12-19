@@ -22,6 +22,13 @@ globalThis.guideFixture=async (url,init)=>{
   }
   const phase=call?.message && /^[ABC]$/.test(process.env.PW_GUIDE_HTTP??"") ?
     loadFixture("../conversations/phase-labels.ts",import.meta.url).phaseFixture(call.message):undefined;
+  // Public synthetic variations. Keep exact phase labels unchanged as the oracle.
+  if (phase && ["semantic","conflict"].includes(process.env.PW_PHASE_FAULT)) {
+    const conflict=process.env.PW_PHASE_FAULT==="conflict";
+    if (phase.intent==="compare") phase.position=conflict?3:null;
+    if (phase.intent==="add") phase.changes=[{key:"category",op:"eq",strength:"required",
+      value:conflict?"mouse":"keyboard",source:phase.mention}];
+  }
   const fragment=call?.message?(phase??diagnosticFixture(call)??simulatePacket(call)):call?.tokens?simulatedMeaning(call):call?.words && simulatedFragment(call);
   const answer=items.length===1 && call && !fragment
     ? {type:"function_call",call_id:"call_test",name:call.name,arguments:JSON.stringify(call.args)}

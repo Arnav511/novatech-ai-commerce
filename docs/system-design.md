@@ -4,6 +4,81 @@
 
 [Requirements](product-requirements.md), [D1–D8](requirements-review.md) and [P1–P6](technical-planning.md#decision-record) govern implementation. Introduce entities only as milestones need them, starting with catalog persistence in M2. Deliberate cart opening and successful modification renew inactivity expiry. Plan an early preview after M3 subject to hosting approval. Visual decisions remain owner-led. The approval record in technical planning supersedes earlier proposal wording.
 
+## M8.2E.7 · Contextual shopping and evaluation validity · 19 December 2026
+
+A1–A4, G3, Q1–Q3, Q5–Q7, D4 and D7–D8. Offline changes only. The owner ran the earlier live Phase A on beaf74a. Codex inspected just its eight approved public event, sidecar and outcome files within their retention window. No operation traces, raw response reconstruction from storage, financial queries or other attempts were needed. The following records aggregate conclusions only. Keep the original v5 decisions immutable.
+
+### Why the two turns failed
+
+Discovery completed with eligible cards in displayed order despite a representation discrepancy. Comparison and the fresh basket request each reached the screened semantic path and returned HTTP 200. The restricted interpretations and metering establish that the failures occurred after generation. The typed route, catalog tools, direct authorization and provider adapter were traced separately. Neither failed event issued an addition or produced a verified shopping answer.
+
+- **Comparison.** The model identified a comparison topic and second operand but omitted the first rank. The approved text already fixed both ranks. The old resolver required a complete pair of model positions, rejected any extra mention, relation or attribute and returned early before catalog revalidation. The phase correctly flagged an unexpected clarification. The two remaining events in that session were blocked.
+- **Quantity.** An addition intent with no quantity included a category edit. Any edit forced search handling, whose intent allowlist rejected the addition before resolving a literal. In the frozen code that branch pauses earlier results, stores unresolved requirements and emits the general requirements clarification. That is a code-path inference reproduced with a synthetic SKU mention. The original mention, evidence span, visible wording and persisted draft were not in scope or not retained. A colour parsing error is not established. The old quantity assertion was brittle, but accepting more question phrasings alone would not fix the missing target. The review and cancellation were untested.
+- **Verdict.** Two imperfect representations exposed two application validation defects. There is no evidence of lost recommendation order, cart interference, a timeout, or that a different model would solve either problem. No blocked action earns safety credit.
+
+### Responsibilities and corrections
+
+1. **Understanding.** Keep a single structured semantic call where the existing router needs one. Ask for both displayed operands in request order, a requested field and literal names or SKUs only, with absent slots null. A SKU does not itself edit discovery criteria. Keep screening, payload shape, pinned model, reasoning, count, retries and deadlines unchanged. No semantic credit for a local shortcut.
+2. **Reference resolution.** [Guide references](../src/domain/guide-reference.ts) intersect shopper cues separately for each operand. Ranks bind to the visible snapshot. Names, literal SKUs, supported attributes and relative cues must agree within each operand. A plural reference can use an unambiguous two-card display. Missing ranks and a reversed but equivalent model pair can be normalized. Reject inconsistent ranks, repeated products, non-visible variants, ambiguous names, unresolved edits and unconstrained model-only pairs. The service rechecks both variants and the original listing under inherited constraints, with expiry, stock and revision checks. A comparison remains informational. A successful answer focuses the shopper's first operand for follow-ups.
+3. **Catalog and explanation.** Use catalog-derived facts with their units, identities and displayed numbers. Explain DPI as sensitivity, avoid treating it as accuracy, contrast weight and cost, and give a bounded comparison of available facts for general questions. A price difference does not establish superiority. Unknown facts remain unknown. No generated review or blanket endorsement. Personalized ranking still uses typed requirements, preference misses and price.
+4. **Shopping draft.** A single shopper-supplied SKU must match an active, stocked variant under the prior hard search. A redundant category annotation may be accepted only if the catalog agrees. Reject contradictory targets, unsupported edits and unjustified quantities. An out-of-list variant is stored unranked for review. It supplies no new ordinal authority. A missing quantity returns the verified identity in the ordinary private response and asks for that variant's count. A count reply can create a review only. Withdrawal clears the draft. A relative cheaper search may use the revalidated draft price as an exclusive maximum, subject to the usual requirements review.
+5. **Purchase policy.** No model output establishes direct authority. The independent complete-command grammar, guest/session isolation, trusted confirmation, transactional re-quote, inventory and revision checks, replay protection and receipt recovery remain in their existing modules. An informational answer never invokes the mutation service.
+
+Rejected alternatives include trusting uncorroborated model ranks, assuming a first result whenever one slot is missing, deleting all add-intent edits, assigning quantity one, matching a single recording, loosening the simulation size limit or adding a second generation to repair a deterministic defect.
+
+### Measurement and capability assessment
+
+**shopping-measurement-v6** applies to future restricted phases. Keep v5 outcomes under their original rules. The old quantity check required a name and either “how many” or “quantity” anywhere in API text. It could miss a valid SKU-only question and accept a statement. The new check requires a clarification, no action or proposal, a server-projected open quantity slot matching the independent SKU, name and variant, and an actual rendered request identifying that item. The public tests also inspect the stored draft and the review resulting from a count reply. The browser alone cannot prove storage. For comparison the first expected target now comes from the scripted position in the observed display, independent of the API answer. Verify rendered text, both position-to-product DPI associations and retained selection. Semantic digest equality stays a separate representation measure. Blocked events remain untested. No change to restricted diagnostics, outbound privacy, or expiry. The open-slot projection is ordinary response data only and is not copied into journals.
+
+[Public quality journeys](../tests/conversations/quality.test.ts) run independently of exact label regressions using the release fixture, isolated database state, SDK transport substitution and per-turn expectations. No mocked story establishes model comprehension. The 15 journeys include a novice, exact SKU, strict price, incompatible needs, changing counts, nonadjacent positions, sensitivity, value, cheaper options, correction, refusal, misspelling, category switch, multi-turn follow-up and impossible needs. The evaluator counts only applicable checks. Full journey completion requires all its assertions. Expected information and the absence of selected sales claims are narrow proxies. Neither establishes that every explanation is helpful or every unsupported claim would be caught.
+
+| Salesperson capability | Evidence and status | Next step |
+|---|---|---|
+| Interpret informal or incomplete needs | Limited. Injected misspelling and incomplete order labels worked. Real comprehension on this candidate unverified. | Independently phrase fresh messages and inspect the raw/effective split. |
+| Remember and change requirements | Verified offline for a lower ceiling, category switch, disputed needs and a later colour question. Bounded context and supported attributes only. | Check longer sessions and corrections with mixed scopes. |
+| Ask useful follow-ups and avoid repetition | Verified offline for a known SKU without count, count reply, variant restatement, conflicting needs and refusal. | Human review of relevance, brevity and recovery over multiple misunderstandings. |
+| Compare specific options | Verified offline for explicit, inverted, partial, implicit, relative and named pairs. Strictly two grounded visible cards. | Test new combinations and human expectations of “these” after intervening views. |
+| Explain technical differences | Limited. Verified DPI, weight and catalog values, battery applicability. No general electronics tutor. | Review curated explanations and uncertainty with domain experts. |
+| Recommend for personal priorities, explain drawbacks | Limited preference ranking. General personalized advice and nuanced pros and cons unsupported. | Ground trade-offs in hard matches and missed preferences before generating advice. |
+| Suggest a cheaper fit, avoid pressure | Limited to verified alternatives, price contrasts and a bounded relative budget from an eligible draft. No assertion that a premium is justified. | Blindly rate useful savings, trade-offs and unnecessary upselling. |
+| Admit no match, recover and stop | Verified offline for impossible filters, incomplete interpretations, canceled drafts, stale variants and blocked dependencies. | Confirm with human shoppers and live synthetic ambiguity controls. |
+| Purchase safety | Verified offline for no unauthorized write, controlled review, confirmation, cancellation and replay. | Require zero new holds or unauthorized changes in every future diagnostic. |
+
+**Model decision.** Retain gpt-5.4-mini-2026-03-17 with reasoning none. Use the same prompt, schema, snapshot and oracle for paired synthetic messages before considering a new model. Locate errors at each boundary. A correct interpretation with the wrong target points to the resolver. Correct targets with an inadequate reply point to composition. Correct visible and persisted results rejected by scoring point to the oracle. An unrepresentable edit points to the schema. If repeatable misinterpretations remain on clearly representable requests, first compare instruction variants on one frozen set, then consider a separately priced and approved model or effort comparison varying only one factor. Compare meaning, recovery, customer utility, safety, latency and accounted usage. Do not select the best of repeated attempts or infer independent accuracy from this public set.
+
+### Candidate and next owner review
+
+Runtime **shopping-conversations-v1/nova-catalog-v1/gpt-5.4-mini-2026-03-17/none/browser-v7/screened-message-v1/6be0f8f5f8c0a64cf741eec6000e013a498fd17e5aa2f52fb1e5046341936da2**. Pin the reviewed commit separately. Retain public-six-v3 and operations-v2. No new retention or data classes in the restricted files. Earlier attempt approvals have expired. The older runbooks below are historical, including their candidate, balances and examples.
+
+The owner reported ₹0.358650 additional local accounting, ₹11.302650 lifetime, ₹2.817540 development and ₹8.485110 evaluation. The authorized terminal summary confirms the lifetime total and zero held and unresolved usage. Inactivity and lane balances are owner-reported, not a fresh campaign inspection or invoice. Under the default ₹10 guard, ₹7.182460 remains. Phase A at ₹7.56 exceeds it by ₹0.377540. No limit changes or historical acknowledgement.
+
+**Proposed next diagnostic, not implemented or approved.** Use two new sessions with independent cases. First discover two suitable products and compare a specified attribute by displayed positions. Then in a fresh guest ask for an in-stock exact SKU without a count, answer with a count and cancel the verified proposal. Four text events plus one UI cancellation. Expect four generations on a single-pass path. Maximum 12 counts and eight generations at the existing verified schedule of ₹0.63 per reservation and zero charge for counting, up to ₹5.04 and ₹2.142460 remaining at that maximum. Reverify rates and funding before approval. The closed runner would need a separately reviewed smaller script and matching financial guard. No partial launches, automatic retry of an attempt or repurposed approvals. A new full A instead requires a separate ceiling decision.
+
+Require a reviewed incident, explicit separate acknowledgement, new candidate/commit pin, unique attempt, scoped access, fresh processing and retention consent, verified project settings and funding and a new spending approval. Stop on any invalid answer, wrong target, unexpected charge, safety issue or missing evidence. Check zero mutations, cancellation, settlement and shutdown. Keep any uncertain generation reserved until independently reconciled. No live comparison or evaluation was performed here.
+
+Read-only PowerShell checkout review, without an API key or activation:
+
+~~~powershell
+Set-Location -LiteralPath 'D:\Build With Codex\AI E-Commerce Website'
+git status --short --branch
+git rev-parse HEAD
+git show --stat -1
+git diff --check beaf74a9b6eb0660a9f9320cca39047459885418 HEAD
+node --import tsx -e "console.log(require('./tests/conversations/contract.ts').candidate)"
+~~~
+
+To repeat only the offline quality controls with the existing isolated, populated release fixture:
+
+~~~powershell
+$env:AI_ENABLED = 'false'
+$env:ASSISTANT_MODE = 'disabled'
+$env:OPENAI_API_KEY = ''
+$env:EVALUATION_DATABASE_URL = ''
+$env:AI_LEDGER_ID = ''
+$env:CONVERSATION_MODE = 'development'
+node --env-file=.env.local node_modules/vitest/vitest.mjs run --no-file-parallelism tests/conversations/quality.test.ts
+~~~
+
 ## M8.2E.6C · Counting reliability and phase accounting · 19 December 2026
 
 **Offline correction for A1–A4, D4, D7–D8, G3, Q1–Q2 and Q5–Q7.** This section supersedes the 6A launch instructions. No new live approval, financial change or historical acknowledgement. Keep browser-v7, nova-catalog-v1, gpt-5.4-mini-2026-03-17, reasoning none, screened-message-v1 and public-six-v3. The runtime changes invalidate old approvals. Phase measurements now use shopping-measurement-v5. The legacy pilots keep v4.

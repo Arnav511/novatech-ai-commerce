@@ -5,15 +5,15 @@ import {and,eq,sql} from "drizzle-orm";
 import {z} from "zod";
 import {contextSchema,decisionSchema,GuideError,invalid,limits,stale,timeout,turnBody,toolCall,
   type Candidate,type Context,type GuideResult,type TurnBody,type ToolCall,type Search} from "@/domain/assistant";
-import {describeChoice,familyOf,forgetChoice,questionField,selectedVariant,variantChoice} from "@/domain/guide-context";
+import {describeChoice,describePair,familyOf,forgetChoice,questionField,selectedVariant,variantChoice} from "@/domain/guide-context";
 import {topic,type Topic} from "@/domain/guide-language";
 import {intent,packet,proposedCount,type Interpretation} from "@/domain/guide-semantics";
-import {resolveReference} from "@/domain/guide-reference";
+import {comparisonRequest,resolveReference} from "@/domain/guide-reference";
 import {reviewSearch} from "@/domain/requirement-fidelity";
 import {diagnostic,type Evidence as DiagnosticEvidence} from "@/domain/guide-diagnostic";
 import {isReadOnlyReference,pointsAtChoice} from "@/domain/guide-selection";
 import {allChoices,askForMissing,cancels,inspectReference,resolveFragment,selectedQuantity,shoppingFrame,type Frame} from "@/domain/shopping-intent";
-import {interpret} from "@/domain/guide-intent";
+import {categories,interpret} from "@/domain/guide-intent";
 import type {Database} from "@/server/db/connection";
 import {turns,authorizations} from "@/server/db/schema";
 import {cartService} from "@/services/cart";
@@ -171,11 +171,14 @@ async function run(db:Database,auth:Auth,id:string,provider:Adapter,search:Searc
 type Turn=typeof turns.$inferSelect;
 const dialogue=z.enum(["missing","cancel","unclear","expired"]);
 function conversationalReply(row:Turn,context:Context,reason:z.infer<typeof dialogue>,paid:boolean):GuideResult {
+  const item=reason==="missing" && context.draft?.quantity===null?
+    allChoices(context).find(t=>t.sku===context.draft?.target):undefined;
   const text=reason==="missing"?askForMissing(context):
     reason==="cancel"?"Canceled. Your cart is unchanged.":
     reason==="expired"?"That selection expired. Please choose the item again.":
     "I couldn’t identify a single addition. Please choose one item and tell me how many you’d like.";
   return {turnId:row.id,kind:"clarify",products:[],text,simulated:!paid,
+    missingQuantity:item?.name && item.option?{sku:item.sku,name:item.name,option:item.option}:undefined,
     expiresAt:row.expiresAt.toISOString(),summary:summarize(context)};
 }
 
@@ -241,7 +244,8 @@ async function focusReply(db:Database,auth:Auth,row:Turn,prior:Context,sku:strin
     const selected=allChoices(prior).find(t=>t.sku===sku);
     if (unchanged && selected) product=current.find(c=>c.sku===sku && isDeepStrictEqual(reference(c),selected));
     if (other) {
-      comparison=current.find(c=>c.sku===other && prior.refs.includes(other));
+      const second=shown.find(t=>t.sku===other);
+      comparison=current.find(c=>c.sku===other && isDeepStrictEqual(reference(c),second));
       if (!comparison || other===sku) product=undefined;
     }
     if (product) {
@@ -266,10 +270,9 @@ async function focusReply(db:Database,auth:Auth,row:Turn,prior:Context,sku:strin
   const selected=allChoices(prior).find(t=>t.sku===product?.sku);
   const index=selected?shown.findIndex(t=>t.product===selected.product):-1;
   const position=index<0?undefined:index+1;
-  const text=product?
-    describeChoice(product,index+1,selected?.option,field,family)+
-      (comparison?" "+describeChoice(comparison,prior.refs.indexOf(comparison.sku)+1,
-        shown.find(t=>t.sku===comparison?.sku)?.option,field):""):
+  const text=product && comparison?describePair(product,index+1,comparison,prior.refs.indexOf(comparison.sku)+1,field):
+    product?
+    describeChoice(product,index+1,selected?.option,field,family):
     outcome==="stale"?"Those results have changed. Search again to see current options.":
       "Which item did you mean? Choose a result number or name from the latest list.";
   return {kind:product?"matches":"clarify",turnId:row.id,expiresAt:row.expiresAt.toISOString(),simulated:!paid,
@@ -295,6 +298,36 @@ const explanations:Record<string,string>={
   requirements:"Please clarify your requirements before choosing an item. Earlier results are paused.",
   unsupported:"I can search products, read your cart or help add one item type. Use the manual cart to edit items. Purchasing is unavailable.",
 };
+
+// A category attached to a literal SKU may describe the item instead of
+// editing the search. Only the catalog can corroborate it. Never grant a write.
+async function literalTarget(db:Database,prior:Context,row:Turn,m:Interpretation,text:string,literal:string) {
+  const sku=literal.toUpperCase();
+  const rest=text.toLowerCase().replace(sku.toLowerCase()," ");
+  if (m.mention && m.mention.toUpperCase()!==sku || m.position || m.other || m.amount || m.relation ||
+      !/\b(add|put|include|place|tuck|pop|toss|review)\b/.test(rest) ||
+      /\b(and|or|also|plus|instead|except|without|under|over|below|above|only if|compare|remove|cancel)\b/.test(rest) ||
+      /[₹+]/.test(rest)) return;
+  const {products}=await eligible(db,prior.search,sku);
+  const item=products[0];
+  if (!item || item.sku!==sku) return;
+  const group=Object.hasOwn(categories,item.category)?categories[item.category as keyof typeof categories]:undefined;
+  const ref=reference(item);
+  const old=allChoices(prior).find(t=>t.sku===sku);
+  if (!group || old && !isDeepStrictEqual(old,ref)) return;
+  const words=rest.split(/[^a-z0-9]+/);
+  if (words.some(w=>Object.hasOwn(categories,w) && categories[w as keyof typeof categories]!==group ||
+    ["white","black","blue","red"].includes(w) && w!==ref.option) ||
+    m.attribute && m.attribute!==ref.option || m.changes.length>1 ||
+    m.changes.some(e=>e.key!=="category" || e.value!==group || e.op!=="eq" || e.strength!=="required")) return;
+  const count=proposedCount(text,{...m,mention:literal},
+    {...prior,draft:undefined});
+  if (!count) return;
+  // A literal lookup supplied no numbered result. Retain an unranked
+  // snapshot for the draft and quote, never authority over "the first".
+  const context:Context=old?prior:{search:{...prior.search,category:group},refs:[],terms:[],alternatives:[ref],resultsUntil:+row.expiresAt};
+  return {context,count,sku};
+}
 
 export async function guideTurn(db:Database,auth:Auth,key:string,request:TurnBody,
   provider:Adapter=fakeProvider(),network="local",monitor:Monitor & {observe?:(e?:DiagnosticEvidence)=>void}={}):Promise<GuideResult> {
@@ -382,7 +415,8 @@ async function processTurn(db:Database,auth:Auth,key:string,request:TurnBody,pro
       // Words such as cart, want or like are insufficient evidence on their own.
       const frame=shoppingFrame(text,prior);
       const correction=prior.draft && /\b(actually|instead|make|change|switch|meant)\b/i.test(text);
-      if (frame && (!next.call || correction) && !isReadOnlyReference(text.replace(/\?$/,"")) &&
+      const alternatives=prior.draft?.target && /\bcheaper\b/i.test(text) && /\b(show|find|suggest|recommend|see)\b/i.test(text);
+      if (frame && !alternatives && (!next.call || correction) && !isReadOnlyReference(text.replace(/\?$/,"")) &&
           (/\b(add|put|include|place|review|toss|pop)\b/i.test(text) ||
             prior.draft && !/\b(cart|basket)\b/i.test(text)))
         return await conversation(db,auth,row,body,prior,admission.revision,provider,deadline,frame);
@@ -407,9 +441,48 @@ async function processTurn(db:Database,auth:Auth,key:string,request:TurnBody,pro
           const blocked=m.unresolved || m.intent==="ambiguous" || prior.unresolved && m.intent!=="read_cart";
           observe?.(diagnostic(m,prior.search,undefined,blocked?resolveReference(prior,m,text).trace:undefined));
         }
+        const codes=text.match(/\b(?:kb|ms|hp)-[a-z0-9-]+\b/gi)??[];
         if (!m || m.unresolved || m.intent==="ambiguous") {
           suspended=true;
           reason=!m?"privacy":"requirements";
+        } else if (alternatives && !prior.unresolved && prior.search.category &&
+            ["discover","refine","correct_requirements"].includes(m.intent) && !m.changes.length &&
+            !m.quantity && !m.mention && !m.position && !m.other && !m.amount && !m.attribute &&
+            (!m.relation || m.relation==="lowest") && !/\d|₹|\b(not|never|without|except|add|or)\b/i.test(text)) {
+          // A relative budget needs a verified anchor. Discard the abandoned draft.
+          const seen=allChoices(prior).find(t=>t.sku===prior.draft?.target);
+          const item=seen && (await eligible(db,prior.search,seen.sku)).products[0];
+          if (!item || !isDeepStrictEqual(reference(item),seen) || prior.draft!.until<=Date.now()) return await cancel();
+          const review=reviewSearch(prior,{...m,intent:"refine",changes:[
+            {key:"max",op:"lt",strength:"required",value:item.price,source:"cheaper"},
+          ]},text);
+          const search=review.search;
+          if (!search || search.category!==prior.search.category || search.max!==item.price || search.maxInclusive) {
+            suspended=true;
+            reason="requirements";
+            observe?.(diagnostic(m,prior.search,{corrected:[],rejected:["max"]}));
+          } else {
+            observe?.(diagnostic(m,prior.search,{...review,corrected:[...review.corrected,"max"]}));
+            next={search,call:{name:"search_products",args:search}};
+          }
+        } else if (m.intent==="add" && codes.length) {
+          const target=!prior.unresolved && !admission.expired && codes.length===1?
+            await literalTarget(db,prior,row,m,text,codes[0]):undefined;
+          if (target) {
+            prior=target.context;
+            const {sku}=target;
+            const {trace,sku:resolved}=resolveReference(prior,{...m,changes:[],mention:sku,attribute:null},text);
+            if (resolved!==sku) {
+              observe?.(diagnostic(m,prior.search,undefined,trace));
+              return await focus(null);
+            }
+            trace.normalized=!!(m.changes.length || m.attribute || !m.mention);
+            observe?.(diagnostic(m,prior.search,{search:prior.search,corrected:m.changes.map(e=>e.key),rejected:[]},trace));
+            return await draft(sku,target.count.quantity);
+          }
+          suspended=true;
+          reason="requirements";
+          observe?.(diagnostic(m,prior.search,{corrected:[],rejected:m.changes.map(e=>e.key)}));
         } else if (m.changes.length || ["discover","refine","correct_requirements"].includes(m.intent)) {
           const resolves=!prior.unresolved || m.intent==="correct_requirements" ||
             (m.intent==="discover" && m.changes.some(change=>change.key==="category"));
@@ -425,7 +498,10 @@ async function processTurn(db:Database,auth:Auth,key:string,request:TurnBody,pro
         else if (m.intent==="unsupported") {reason="unsupported";suspended=true;}
         else if (prior.unresolved) reason="requirements";
         else {
-          let resolution=resolveReference(prior,m,text);
+          const requestMeaning=comparisonRequest(m,text);
+          let resolution=resolveReference(prior,requestMeaning,text);
+          if (requestMeaning.intent!==m.intent || requestMeaning.field!==m.field)
+            resolution.trace.normalized=true;
           // Explicit, literal names/codes can identify a catalog item outside the
           // top five. Retrieve it under the same requirements before assigning rank.
           if (resolution.trace.outcome==="lookup" && !admission.expired && m.mention) {
@@ -461,7 +537,7 @@ async function processTurn(db:Database,auth:Auth,key:string,request:TurnBody,pro
             return await draft(specific||chosen||null,count.quantity);
           }
           if (!chosen) return await focus(null);
-          const topic=["question","compare","inspect"].includes(m.intent)?m.field??undefined:undefined;
+          const topic=["question","compare","inspect"].includes(m.intent)?requestMeaning.field??undefined:undefined;
           const response=await focus(specific||chosen,topic,specific?undefined:family??
             (topic && chosen===prior.focus?prior.family:undefined),other);
           if (response.kind==="clarify")

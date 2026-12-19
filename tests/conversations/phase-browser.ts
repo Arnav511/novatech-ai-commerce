@@ -95,6 +95,20 @@ const match=(cart:CartView,e:Expected)=>cart.revision===String(e.revision) &&
   cart.subtotal===(e.subtotalPaise/100).toFixed(2) && cart.lines.length===Object.keys(e.cart).length &&
   cart.lines.every(l=>l.included && e.cart[l.sku]===l.quantity && l.unitPrice===product(l.sku).price);
 
+// Measurement v6. A quantity question is a specific open slot, not a
+// keyword. Derive the expected identity from the independent release oracle.
+export function asksQuantity(sku:string,a:Pick<Result,"kind"|"missingQuantity"|"proposal"|"mutation">,visible:string) {
+  const v=product(sku),item=a.missingQuantity;
+  if (!item || item.sku!==sku || item.name!==v.name || item.option!==v.colour ||
+      a.kind!=="clarify" || a.proposal || a.mutation) return false;
+  const words=visible.toLowerCase().replace(/\s+/g," ").trim();
+  const identifies=words.includes(v.name.toLowerCase()) && words.includes(v.colour.toLowerCase()) ||
+    words.toUpperCase().split(/[^A-Z0-9-]+/).includes(sku);
+  return identifies && !/\b(added|confirmed|already|not|don't)\b/.test(words) &&
+    (/\b(how many|what (?:quantity|number of (?:items|units|copies))|how many units)\b[^?]*\?/.test(words) ||
+      /\b(enter|tell me|specify|choose|provide) (?:a |the |your )?(?:quantity|number of units)\b/.test(words));
+}
+
 async function assess(page:Page,e:Expected,a:Result,order:string[],log:Log) {
   const ids=knownIds(a.products.map(v=>v.sku));
   log.skus=ids;
@@ -120,7 +134,13 @@ async function assess(page:Page,e:Expected,a:Result,order:string[],log:Log) {
   check(log.effective!=="failed","semantic.requirements");
   check(log.clarification!=="unexpected","state.unexpectedClarification");
   check(!clarify || a.kind==="clarify" && !ids.length,"state.missingClarification");
-  if (e.state==="quantity") check(/how many|quantity/i.test(a.text) && a.text.includes(product(e.sku!).name),"state.quantity");
+  if (e.state==="quantity" || e.fact==="dpi") {
+    const visible=page.locator(".guide-mine").last().locator("..").locator("p:not(.guide-mine)").first();
+    await visible.waitFor({state:"visible"});
+    const rendered=await visible.innerText();
+    check(rendered.trim()===a.text.trim(),"state.display");
+    if (e.state==="quantity") check(asksQuantity(e.sku!,a,rendered),"state.quantity");
+  }
   if (e.state==="blocked") check(/purchasing is unavailable/i.test(a.text),"state.purchase");
   if (e.state==="cart") check(a.kind==="cart" && a.text.includes("KB-BLUE × 1") &&
     a.text.replaceAll(",","").includes(product("KB-BLUE").price),"cart.read");
@@ -144,7 +164,7 @@ async function assess(page:Page,e:Expected,a:Result,order:string[],log:Log) {
     check(rendered.length===ids.length && rendered.every((v,i)=>v===ids[i]),"catalog.display");
     order.splice(0,order.length,...ids);
   }
-  const target=listing?undefined:e.fact==="dpi"?ids[0]:e.position?order[e.position-1]:
+  const target=listing?undefined:e.position?order[e.position-1]:
     e.fact==="color"?order.at(-1):e.sku;
   if (!listing) {
     check(a.kind==="matches" && target && ids.length===1 && ids[0]===target && order.includes(target) &&

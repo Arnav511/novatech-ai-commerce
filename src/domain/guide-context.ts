@@ -52,7 +52,7 @@ export function questionField(text:string) {
 
 export function describeChoice(p:Candidate,position:number,option:string|undefined,field?:Topic,family?:string) {
   const price=formatPrice(BigInt(p.price.replace(".","")));
-  const item="Result "+position+" · "+p.name+(option?" ("+option+")":"");
+  const item=(position?"Result "+position+" · ":"")+p.name+(option?" ("+option+")":"");
   const stock=p.stock+" in stock";
   if (!field) return item+" · "+price+" · "+stock+(family?
     ". This is the displayed option. Please choose a colour before adding this model.":
@@ -67,4 +67,26 @@ export function describeChoice(p:Candidate,position:number,option:string|undefin
   if (fact.endsWith(" inapplicable")) return item+" · "+fact+
     (field==="battery"?". Battery charging doesn’t apply to this wired model.":".");
   return item+" · "+fact+".";
+}
+
+// A2. Both inputs are revalidated catalog variants. Offer measurable
+// differences, never a quality judgement inferred from price or DPI.
+export function describePair(a:Candidate,i:number,b:Candidate,j:number,field?:Topic) {
+  const fact=(p:Candidate,key:string)=>p.facts.find(f=>f.startsWith(labels[key]+" "))?.slice(labels[key].length+1);
+  const short=(p:Candidate,rank:number)=>{
+    const heading=describeChoice(p,rank,fact(p,"color"),field??"price");
+    if (field && field!=="price") return heading;
+    const differences=p.facts.filter(f=>!b.facts.includes(f) || !a.facts.includes(f))
+      .filter(f=>!f.startsWith("Colour ")).slice(0,3);
+    return heading+(differences.length?" "+differences.join(", ")+".":"");
+  };
+  const details=short(a,i)+" "+short(b,j);
+  if (field!=="dpi" && field!=="weight" && field!=="price") return details;
+  const value=(p:Candidate)=>Number(field==="price"?p.price:fact(p,field));
+  const x=value(a),y=value(b);
+  if (!Number.isFinite(x) || !Number.isFinite(y) || x===y) return details;
+  if (field==="dpi") return details+" "+(x>y?a:b).name+
+    " has the higher listed DPI. That allows greater pointer sensitivity, but does not establish accuracy.";
+  return details+" "+(x<y?a:b).name+(field==="weight"?" is lighter.":
+    " costs less. The higher price alone doesn’t establish better quality.");
 }

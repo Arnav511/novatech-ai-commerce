@@ -3,7 +3,7 @@ import type {Context,Recommendation} from "./assistant";
 import type {Interpretation} from "./guide-semantics";
 import {positions,supportedRelation} from "./guide-language";
 import {matchesAttribute} from "./guide-selection";
-import {allChoices,colours} from "./shopping-intent";
+import {allChoices,colours,rankNumber} from "./shopping-intent";
 
 export const referenceTrace=z.strictObject({
   mention:z.enum(["absent","sku","name","ordinal","relative","attribute","unknown","unquoted"]),
@@ -20,6 +20,83 @@ const contains=(text:string,value:string)=>(" "+text.replace(/[^a-z0-9]+/g," ")+
   .includes(" "+value.toLowerCase().replace(/[^a-z0-9]+/g," ").trim()+" ");
 const named=(t:Recommendation,s:string)=>t.name?.toLowerCase()===s || t.name?.toLowerCase().startsWith(s+" ");
 const attributes=[...colours,"wireless","wired","bluetooth"];
+
+// A fact question can still describe a pair. Only change the read path when
+// the shopper supplies a comparative cue. Preserve the original diagnostic.
+export function comparisonRequest(m:Interpretation,text:string):Interpretation {
+  const comparative=/\b(compare|versus|vs|difference|differ|lighter|heavier|higher|lower)\b/i.test(text);
+  if (m.intent!=="compare" && !(m.intent==="question" && comparative)) return m;
+  const facts=([["dpi",/\bdpi\b/i],["weight",/\b(weight|lighter|heavier)\b/i],
+    ["price",/\b(prices?|costs?)\b/i]] as const).filter(([,pattern])=>pattern.test(text));
+  if (facts.length>1 || facts.length===1 && m.field && facts[0][0]!==m.field)
+    return {...m,unresolved:true};
+  return {...m,intent:"compare",field:facts[0]?.[0]??m.field};
+}
+
+// Resolve the shopper's two operands before consulting either model rank.
+// Multiple cues describing one operand must identify the same visible card.
+function comparisonPair(c:Context,m:Interpretation,lower:string) {
+  const rows=c.terms??[];
+  if (rows.length<2 || m.amount!==null || m.relation==="near" ||
+      /\b(add|buy|purchase|sixth|seventh|eighth|ninth|tenth|except|instead)\b/.test(lower)) return;
+  const parts=lower.split(/\b(?:and|versus|vs|with|against|to)\b/);
+  const pair:number[]=[];
+  const relations=new Set<string>(),attrs=new Set<string>();
+  const matching=(fn:(r:Recommendation)=>boolean)=>rows.flatMap((r,i)=>fn(r)?[i+1]:[]);
+  let numbered=false;
+  for (const part of parts) {
+    let narrative=part;
+    const cues:number[][]=[];
+    for (const code of part.match(/\b(?:kb|hp|ms)-[a-z0-9-]+\b/g)??[]) {
+      cues.push(matching(r=>r.sku.toLowerCase()===code));
+      narrative=narrative.replace(code," ");
+    }
+    for (const row of rows) {
+      if (!row.name || !contains(narrative,row.name)) continue;
+      cues.push(matching(r=>r.name===row.name));
+      narrative=narrative.replaceAll(row.name.toLowerCase()," ");
+    }
+    const words=tokenize(narrative);
+    if (numbered && rankNumber("number",words[0])!==undefined) words.unshift("number");
+    numbered=words.some(w=>["number","option","result","item"].includes(w));
+    for (const rank of positions(words)) cues.push([rank]);
+    if (words.some((w,i)=>/^\d+$/.test(w) && rankNumber(words[i-1],w)===undefined)) return;
+    for (const word of words) {
+      if (attributes.includes(word)) {
+        attrs.add(word);
+        if (!(m.field==="connections" && !colours.some(v=>v===word))) cues.push(matching(r=>matchesAttribute(r,word)));
+      }
+      if (word==="last") {relations.add("last");cues.push([rows.length]);}
+      if (["previous","current","selected","inspected"].includes(word) || word==="it" && parts.length>1) {
+        relations.add(word==="previous"?"previous":"current");
+        const target=word==="previous"?c.previous:word==="inspected"?c.inspected:c.focus??c.inspected;
+        cues.push(matching(r=>r.sku===target));
+      }
+      if (["cheapest","cheaper","priciest","expensive"].includes(word)) {
+        const low=word.startsWith("cheap") || word==="expensive" && words.includes("less");
+        relations.add(low?"lowest":"highest");
+        const price=(low?Math.min:Math.max)(...rows.map(r=>Number(r.price)));
+        cues.push(matching(r=>Number(r.price)===price));
+      }
+    }
+    if (!cues.length) continue;
+    const candidates=cues[0].filter(i=>rows[i-1] && cues.every(group=>group.includes(i)));
+    if (candidates.length!==1) return;
+    pair.push(candidates[0]);
+  }
+  if (!pair.length && rows.length===2 &&
+      /\b(both|these|those|they|them|pair|two)\b|\bwhich\b.*\b(lighter|heavier|higher|lower|better)\b/.test(lower))
+    pair.push(1,2);
+  if (pair.length===1 && rows.length===2 && relations.has("highest") && /\b(better|worth|premium)\b/.test(lower))
+    pair.push(3-pair[0]);
+  const [a,b]=pair;
+  if (pair.length!==2 || a===b || rows[a-1].sku===rows[b-1].sku ||
+      (rows[a-1].product && rows[a-1].product===rows[b-1].product) ||
+      m.position && m.other===m.position || [m.position,m.other].some(v=>v!==null && !pair.includes(v)) ||
+      m.attribute && !attrs.has(m.attribute) ||
+      m.relation && m.relation!=="current" && !relations.has(m.relation)) return;
+  return {a,b};
+}
 
 // A1–A4. Intersect independently grounded cues on the immutable displayed
 // snapshot. A sibling may be named explicitly but never acquires a rank.
@@ -50,7 +127,7 @@ export function resolveReference(c:Context,m:Interpretation,text:string):Resolut
   if (!action && m.quantity!==null) return result("quantity");
   if (m.amount!==null && m.relation!=="near") return result("amount");
   if (m.other && m.intent!=="compare") return result("secondary");
-  if (fieldUsed && !m.field) return result("missing");
+  if (m.intent==="question" && !m.field) return result("missing");
   if (mention==="unquoted") return result("unsupported");
 
   const ranks=[...new Set(positions(words))];
@@ -63,14 +140,12 @@ export function resolveReference(c:Context,m:Interpretation,text:string):Resolut
       m.field==="color" && colours.some(x=>x===a));
   const selectors=[...new Set(attrWords.filter(a=>!queryAttribute(a)))];
   if (m.intent==="compare") {
-    const a=m.position,b=m.other;
-    if (!a || !b || a===b || !rows[a-1] || !rows[b-1] || m.quantity || m.attribute || m.relation || m.mention)
-      return result("comparison");
-    const pair=[a,b].sort();
-    const both=rows.length===2 && /\b(both|two|pair)\b/i.test(text);
-    const listed=[...new Set([...names,...codes].map(t=>c.refs.indexOf(t.sku)+1))];
-    if (![ranks,listed].every(set=>!set.length || set.length===2 && set.sort().every((x,i)=>x===pair[i])) ||
-        !ranks.length && !listed.length && !both) return result("comparison");
+    if (mention==="unknown" && !/^(both|these|those|them|they|(?:these|those) two)$/.test(literal))
+      return result("unsupported");
+    const pair=comparisonPair(c,m,lower);
+    if (!pair) return result("comparison");
+    const {a,b}=pair;
+    normalized=m.position!==a || m.other!==b || !!(m.mention || m.attribute || m.relation);
     return result("unique",rows[a-1].sku,rows[b-1].sku);
   }
   if (ranks.length>1 || ranks.length && m.position && m.position!==ranks[0]) return result("conflict");

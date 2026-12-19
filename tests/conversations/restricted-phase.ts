@@ -58,7 +58,7 @@ async function main() {
     check(variants.rowCount===records.length && records.every(v=>variants.rows.some(r=>r.sku===v.sku &&
       r.name===v.name && r.currency==="INR" && r.stock===v.stock && Number(r.price_paise)===v.paise)),"candidate.catalog");
     const start=Number(initial.row.dev);
-    const put=beginAttempt("phase-"+phase,attempt,initial.audit,undefined,"shopping-measurement-v5");
+    const put=beginAttempt("phase-"+phase,attempt,initial.audit,undefined,"shopping-measurement-v6");
     const failures=incident();
     let results=scripts(phase).map(row=>row.map(()=>"untested"));
     try {

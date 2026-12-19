@@ -417,6 +417,32 @@ test("Q1 Q5 pending turn excludes concurrent requests and a late reply cannot un
   expect((await send(auth,"cart")).text).toContain("empty");
 });
 
+test.each(["changed","expired","retired"])("A2 Q5 comparisons reject %s targets and never write",async mode=>{
+  const auth=await join(),list=await send(auth,"keyboards");
+  expect(list.products.map(p=>p.sku)).toEqual(["KB-FULL","KB-BLUE"]);
+  const mock:Provider=async()=>({usage:{input:350,output:50,total:400},output:{
+    intent:"compare",position:null,other:2,mention:null,relation:null,quantity:null,attribute:null,
+    amount:null,field:"price",changes:[],unresolved:false}});
+  try {
+    if (mode==="expired") await pool.query("update turn set context=jsonb_set(context,'{resultsUntil}','1') where id=$1",[list.turnId]);
+    else if (mode==="changed") await pool.query("update variant set revision=revision+1 where sku='KB-BLUE'");
+    else await pool.query("update product set status='retired' where name='Orbit 75'");
+    const answer=await send(auth,"Compare the first and second on price.",list.turnId,mock);
+    expect(answer).toMatchObject({kind:"clarify",products:[]});
+    expect(answer.proposal).toBeUndefined();
+    if (mode==="retired") {
+      const another=await join();
+      const unavailable=await send(another,"Please put KB-BLUE in my basket.",null,async()=>({
+        usage:{input:350,output:50,total:400},output:{intent:"add",position:null,other:null,mention:"KB-BLUE",
+          relation:null,quantity:null,attribute:null,amount:null,field:null,changes:[],unresolved:false}}));
+      expect(unavailable.missingQuantity).toBeUndefined();
+      expect(unavailable.proposal).toBeUndefined();
+      expect((await cart(another)).revision).toBe("0");
+    }
+    expect((await cart(auth)).revision).toBe("0");
+  } finally {await publish(db,six);}
+});
+
 test.each(["changed","expired"])("A2 Q5 semantic ordinal rejects a %s snapshot",async mode=>{
   const auth=await join();
   const list=await send(auth,"blue keyboards");

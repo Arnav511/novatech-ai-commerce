@@ -58,6 +58,12 @@ test("A1–A4 Q2 Q5 restricted public phase in isolated contexts",async({browser
       return;
     }
     expect(secondary).toBeUndefined();
+    if (fault==="conflict") {
+      expect(results).toEqual([["passed","state.unexpectedClarification","blocked","blocked"],
+        ["state.quantity","blocked","blocked"]]);
+      expect(final).toMatchObject({attempts:3,generations:3,unresolved:0,undispatched:0});
+      return;
+    }
     if (fault==="permanent" || fault==="repeated") {
       const first=phase==="A"?1:0;
       expect(statuses).toEqual(first?[200,503]:[503]);

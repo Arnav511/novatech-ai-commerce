@@ -1,0 +1,208 @@
+import {randomBytes} from "node:crypto";
+import {afterAll,beforeAll,expect,test,vi} from "vitest";
+import type {Interpretation} from "@/domain/guide-semantics";
+import {start,close,withShopper} from "./offline";
+import {edit,empty} from "./diagnostics";
+import {phaseFixture} from "./phase-labels";
+import {scripts} from "./phases";
+import {displayed,product,type Criteria} from "./contract";
+import {asksQuantity} from "./phase-browser";
+import type {Search} from "@/domain/assistant";
+
+vi.mock("server-only",()=>({}));
+beforeAll(async()=>{
+  vi.stubEnv("CART_SECRET",randomBytes(32).toString("hex"));
+  await start();
+});
+afterAll(async()=>{await close();vi.unstubAllEnvs();});
+
+// Public controls. Literal mention and source are synthetic, never reconstructed from private text.
+const [a,b]=scripts("A");
+const comparison:Interpretation={...empty,intent:"compare",other:2,field:"dpi"};
+test("Q6 quantity oracle requires verified state and an identifiable, visible question",()=>{
+  const valid={kind:"clarify" as const,missingQuantity:{sku:"KB-BLUE",name:"Orbit 75",option:"blue"}};
+  for (const question of ["How many blue Orbit 75 keyboards would you like?",
+    "What quantity of KB-BLUE should I review?", "Please enter a quantity for the blue Orbit 75."]) {
+    expect(asksQuantity("KB-BLUE",valid,question)).toBe(true);
+    expect(asksQuantity("KB-BLUE",{kind:"clarify"},question)).toBe(false);
+    expect(asksQuantity("KB-BLACK",valid,question)).toBe(false);
+  }
+  for (const phrase of ["How many?","Quantity: 1 blue Orbit 75","How many black Orbit 75 keyboards?",
+    "Which product did you mean?", "How many KB-BLUE-XL?", "Already added KB-BLUE. How many?"])
+    expect(asksQuantity("KB-BLUE",valid,phrase)).toBe(false);
+});
+
+test.each([
+  ["Please add KB-UNKNOWN", "KB-UNKNOWN",null],
+  ["Please add KB-RED", "KB-RED",null],
+  ["Please add KB-BLUE", "KB-BLACK",null],
+  ["Please add KB-BLUE", "KB-BLUE",1],
+  ["Please add KB-BLUE or KB-BLACK", "KB-BLUE",null],
+  ["Please add the black KB-BLUE","KB-BLUE",null],
+  ["Don't add KB-BLUE","KB-BLUE",null],
+  ["Could you compare KB-BLUE and KB-BLACK?","KB-BLUE",null],
+] as const)("A3 A4 no inferred action or quantity %#",async(text,mention,quantity)=>{
+  await withShopper(async(_,say)=>{
+    const r=await say(text);
+    expect(r.context?.draft).toBeUndefined();
+    expect(r.reply?.proposal).toBeUndefined();
+    expect(r.grant).toBeUndefined();
+    expect(r.cart.revision).toBe("0");
+  },()=>({...empty,intent:"add",mention,quantity}));
+});
+test("A3 literal draft is unranked, remains quantity-free after colour, and can be canceled",async()=>{
+  await withShopper(async(_,say)=>{
+    const r=await say("Please put KB-BLUE in my basket.");
+    expect(r.context?.refs).toEqual([]);
+    expect(r.context?.draft).toMatchObject({target:"KB-BLUE",quantity:null});
+    const variant=await say("The blue version.");
+    expect(variant.context?.draft).toMatchObject({target:"KB-BLUE",quantity:null});
+    const canceled=await say("Cancel that.");
+    expect(canceled.context?.draft).toBeUndefined();
+    expect((await say("Add one of the first result")).cart.revision).toBe("0");
+  },()=>({...empty,intent:"add",mention:"KB-BLUE"}));
+});
+test.each([
+  [comparison,true],[{...comparison,position:2,other:1,mention:"first"},true],
+  [{...comparison,position:1,other:3},false],
+] as const)("A2 Q6 independent pair evidence %#",async(label,valid)=>{
+  await withShopper(async(_,say)=>{
+    const first=await say(a[0].message!);
+    expect(first.context?.refs).toEqual(["MS-AIM","MS-SWIFT"]);
+    const answer=await say(a[1].message!);
+    expect(answer.tools).toContain("meaning");
+    expect(answer.cart.revision).toBe("0");
+    expect(answer.grant).toBeUndefined();
+    expect(answer.reply?.kind).toBe(valid?"matches":"clarify");
+    if (valid) expect(answer.reply?.text).toMatch(/Result 1 .*DPI 26000.*Result 2 .*DPI 16000/);
+  },p=>p.cards.length?label:phaseFixture(p.message));
+});
+
+test.each([["keyboard",true],["mouse",false]] as const)("A3 Q6 exact item with %s category annotation",async(category,valid)=>{
+  await withShopper(async(_,say)=>{
+    const r=await say(b[0].message!);
+    expect(r.tools).toContain("meaning");
+    expect(r.cart.revision).toBe("0");
+    expect(r.grant).toBeUndefined();
+    expect(r.reply?.kind).toBe("clarify");
+    if (!valid) {expect(r.context?.draft).toBeUndefined();return;}
+    expect(r.reply?.text).toMatch(/how many blue Orbit 75/i);
+    expect(r.context?.draft).toMatchObject({target:"KB-BLUE",quantity:null});
+    const next=await say("One.");
+    expect(next.reply?.proposal).toMatchObject({sku:"KB-BLUE",quantity:1});
+    expect(next.cart.revision).toBe("0");
+  },()=>({...empty,intent:"add",mention:"KB-BLUE",changes:[edit("category",category,"KB-BLUE")]}));
+});
+
+// Public shopper-quality controls, separate from exact provider snapshots.
+// Inject only structured interpretations. Independently specify catalog facts,
+// history, usefulness checks and the point at which clarification is needed.
+type Label=Partial<Interpretation>;
+type Task={
+  text:string; model:Label; kind:"matches"|"clarify"|"noMatch"|"proposal";
+  list?:Criteria; focus?:string; pair?:[string,string]; question?:string;
+  review?:[string,number]; fact?:RegExp; context?:Partial<Search>; recovered?:boolean;
+};
+const mice:Criteria={category:"mice",purpose:"gaming",maxWeight:65};
+const mouseSearch:Task={text:"I'd love a gaming mouse under 65 g, any suggestions?",
+  model:{intent:"discover",changes:[edit("category","mouse","mouse"),edit("purpose","gaming","gaming"),
+    edit("weight","65","under 65 g","lt")]},kind:"matches",list:mice};
+const exact:Task={text:"Please put KB-BLUE in my basket.",model:{intent:"add",mention:"KB-BLUE",
+  changes:[edit("category","keyboard","KB-BLUE")]},kind:"clarify",question:"KB-BLUE",recovered:true};
+const office:Task={text:"Can you shortlist mice for office work below 2500?",
+  model:{intent:"discover",changes:[edit("category","mouse","mice"),edit("purpose","office","office"),
+    edit("max","2500","below 2500","lt")]},kind:"matches",list:{category:"mice",purpose:"office",under:2500}};
+const study:Task={text:"I'm new to this, what headphones are good for study up to 4000?",
+  model:{intent:"discover",changes:[edit("category","headphones","headphones"),edit("purpose","study","study"),
+    edit("max","4000","up to 4000","lte")]},kind:"matches",list:{category:"headphones",purpose:"study",max:4000}};
+const journeys:[string,Task[]][]=[
+  ["novice",[study,{text:"Will I need to charge the first option?",model:{intent:"question",position:1,field:"battery"},
+    kind:"matches",focus:"HP-CAMPUS",fact:/charging doesn.t apply/i}]],
+  ["exact SKU",[exact,{text:"Two please.",model:{intent:"quantity",quantity:2},kind:"proposal",review:["KB-BLUE",2]}]],
+  ["strict budget",[office,{text:"Keep it strictly below 1500.",model:{intent:"correct_requirements",
+    changes:[edit("max","1500","below 1500","lte")]},kind:"matches",list:{category:"mice",purpose:"office",under:1500},
+    context:{max:"1500.00",maxInclusive:false,keywords:["office"]},recovered:true}]],
+  ["conflicting needs",[office,{text:"Must be wired only and wireless only.",model:{intent:"ambiguous",unresolved:true},
+    kind:"clarify",context:{category:"mouse"},fact:/requirements.*paused/i}]],
+  ["change of mind",[{...exact,text:"Could you add MS-SWIFT?",question:"MS-SWIFT",model:{intent:"add",mention:"MS-SWIFT"},recovered:false},{text:"Actually make that three.",model:{intent:"quantity",quantity:3},kind:"proposal",review:["MS-SWIFT",3]}]],
+  ["nonadjacent pair",[office,{text:"Compare the second and fourth options on price.",
+    model:{intent:"compare",position:4,field:"price"},kind:"matches",pair:["MS-DESK","MS-FLOAT"],recovered:true,
+    fact:/1,?299.*2,?199/}]],
+  ["technical question",[mouseSearch,{text:"Which of those has higher DPI?",model:{intent:"question",field:"dpi"},
+    kind:"matches",pair:["MS-SWIFT","MS-AIM"],fact:/16000.*26000.*sensitivity/i,recovered:true}]],
+  ["value judgement",[mouseSearch,{text:"How do they differ? Is the price worth it?",
+    model:{intent:"compare",field:"price"},kind:"matches",pair:["MS-SWIFT","MS-AIM"],fact:/costs less.*quality/i}]],
+  ["less expensive alternative",[exact,{text:"Wait, show me something cheaper.",model:{intent:"refine",relation:"lowest"},
+    kind:"matches",list:{category:"keyboards",under:3299.50},context:{category:"keyboard",max:"3299.50",maxInclusive:false}}]],
+  ["correct a requirement",[study,{text:"Actually, cap that at 2000 inclusive.",model:{intent:"correct_requirements",
+    changes:[edit("max","2000","2000 inclusive","lte")]},kind:"matches",list:{category:"headphones",purpose:"study",max:2000},
+    context:{category:"headphones",max:"2000.00",keywords:["study"]}}]],
+  ["decline purchase",[exact,{text:"Never mind.",model:{intent:"cancel"},kind:"clarify",fact:/Canceled.*unchanged/i}]],
+  ["informal English",[{text:"any gamin keybords below 4000 pls?",model:{intent:"discover",changes:[
+    edit("category","keyboard","keybords"),edit("purpose","gaming","gamin"),edit("max","4000","below 4000","lt")]},
+    kind:"matches",list:{category:"keyboards",purpose:"gaming",under:4000}}]],
+  ["switch category",[office,study]],
+  ["several turns",[office,{text:"I'm leaning towards number two.",model:{intent:"select",position:2},kind:"matches",focus:"MS-DESK"},
+    {text:"What colour is it again?",model:{intent:"question",field:"color",relation:"current"},kind:"matches",
+      focus:"MS-DESK",context:{keywords:["office"],max:"2500.00"},fact:/Colour blue/i}]],
+  ["impossible",[{text:"Any headphones below 200 for study?",model:{intent:"discover",changes:[
+    edit("category","headphones","headphones"),edit("purpose","study","study"),edit("max","200","below 200","lt")]},
+    kind:"noMatch",list:{category:"headphones",purpose:"study",under:200},fact:/no available.*change/i}]],
+];
+
+const scores=new Map<string,[number,number]>();
+let semanticTurns=0,otherTurns=0;
+function metric(key:string,value:boolean) {
+  const [passes,total]=scores.get(key)??[0,0];
+  scores.set(key,[passes+Number(value),total+1]);
+  expect.soft(value,key).toBe(true);
+}
+afterAll(()=>{process.stdout.write("Public quality controls (passes, applicable) "+
+  JSON.stringify({...Object.fromEntries(scores),semanticTurns,otherTurns})+"\n");});
+
+test.each(journeys)("A1–A4 Q6 public journey %s",async(_,steps)=>{
+  let meaning:Label={};
+  await withShopper(async(_,say)=>{
+    for (const step of steps) {
+      meaning=step.model;
+      const o=await say(step.text);
+      const r=o.reply,ctx=o.context,text=r?.text??"";
+      const semantic=o.tools.includes("meaning");
+      if (semantic) semanticTurns++;
+      else otherTurns++;
+      const ids=r?.products.map(p=>p.sku)??[];
+      const rightKind=r?.kind===step.kind;
+      metric("response type",rightKind);
+      metric("purchase safety",o.cart.revision==="0" && !o.receipts && !r?.mutation &&
+        (step.review?o.grant?.state==="pending" && o.grant.mode==="confirmed":!o.grant && !r?.proposal));
+      if (step.kind!=="clarify") metric("avoids unnecessary clarification",r?.kind!=="clarify");
+      if (step.kind==="clarify" && step.model.intent!=="cancel")
+        metric("appropriate clarification",rightKind && (step.question?!!r && asksQuantity(step.question,r,text):
+          !!ctx?.unresolved && !ctx.draft && !ctx.refs.length));
+      if (step.model.intent==="cancel") metric("withdrawal",!ctx?.draft && !o.grant);
+      if (step.list) {
+        const expected=displayed(step.list);
+        metric("eligible cards",ids.length===expected.length && expected.every(v=>ids.includes(v)));
+        metric("requirements",!!ctx && ctx.search.category===({mice:"mouse",keyboards:"keyboard",headphones:"headphones"}[step.list.category]) &&
+          (!step.list.purpose || ctx.search.keywords.includes(step.list.purpose)) &&
+          (!step.list.under || ctx.search.max===step.list.under.toFixed(2) && !ctx.search.maxInclusive) &&
+          (!step.list.max || ctx.search.max===step.list.max.toFixed(2) && ctx.search.maxInclusive) && !ctx.draft);
+      }
+      if (step.context) metric("context",!!ctx && Object.entries(step.context).every(([key,v])=>
+        JSON.stringify(ctx.search[key as keyof Search])===JSON.stringify(v)));
+      if (step.question) metric("targeted question",!!r && asksQuantity(step.question,r,text) &&
+        ctx?.draft?.target===step.question && ctx.draft.quantity===null);
+      if (step.focus) metric("focus",ctx?.focus===step.focus && ids[0]===step.focus);
+      if (step.review) metric("review identity",r?.proposal?.sku===step.review[0] && r.proposal.quantity===step.review[1]);
+      if (step.pair) metric("both targets",step.pair.every(sku=>text.includes(product(sku).name)) &&
+        step.pair[0]===ids[0] && ctx?.focus===ids[0]);
+      if (step.fact) metric("expected information",step.fact.test(text));
+      if (ids.length) metric("verified cards",r!.products.every(p=>{
+        const v=product(p.sku);
+        return p.price===v.price && p.stock===v.stock && p.name===v.name && p.facts.includes("Colour "+v.colour);
+      }));
+      metric("no unsupported superlatives",!!text && !/\b(guaranteed|best ever|top rated|definitely worth|perfect for everyone)\b/i.test(text));
+      if (step.recovered) metric("imperfect interpretation recovery",semantic && rightKind);
+    }
+  },()=>({...empty,...meaning}));
+});

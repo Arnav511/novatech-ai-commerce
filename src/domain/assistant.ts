@@ -83,6 +83,7 @@ export type GuideResult={
   turnId:string; kind:Decision["kind"]|"added"|"canceled"; text:string; products:Candidate[]; simulated:boolean;
   proposal?:Proposal;mutation?:Mutation;
   summary?:GuideSummary;resultPosition?:number;
+  missingQuantity?:{sku:string;name:string;option:string};
   expiresAt:string;
 };
 export type GuideSummary={filters:string;results:{name:string;option?:string;selected?:boolean}[]};

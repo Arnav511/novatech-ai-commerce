@@ -2,7 +2,7 @@ import {expect,test} from "vitest";
 import {emptySearch,type Context,type Recommendation} from "@/domain/assistant";
 import type {Interpretation} from "@/domain/guide-semantics";
 import {diagnostic,diagnosticApproval,evidenceSchema} from "@/domain/guide-diagnostic";
-import {resolveReference} from "@/domain/guide-reference";
+import {comparisonRequest,resolveReference} from "@/domain/guide-reference";
 import {empty,examples} from "../conversations/diagnostics";
 import {plan} from "../conversations/pilot";
 import {assessMeaning} from "../conversations/pilot-assessment";
@@ -56,6 +56,54 @@ test.each<[string,Partial<Interpretation>]>([
 test("A2 comparisons require two supported displayed targets",()=>{
   const result=resolve("compare the third and first on price",{intent:"compare",position:3,other:1,field:"price"});
   expect([result.sku,result.other]).toEqual(["KB-FULL","KB-SIGNAL"]);
+});
+
+test("A2 comparison operands are shopper-bound across reordered lists and noisy slots",()=>{
+  const reversed={...ctx,terms:[...cards].reverse(),refs:[...ctx.refs].reverse()};
+  for (const c of [ctx,reversed]) {
+    for (const position of [1,2,null]) for (const other of [1,2,null]) {
+      const r=resolve("Contrast number one and two",{intent:"compare",position,other},c);
+      if (position!==null && position===other) expect(r.sku).toBeUndefined();
+      else expect([r.sku,r.other]).toEqual(c.refs.slice(0,2));
+    }
+  }
+  for (const [text,extra] of [
+    ["Compare Orbit 75 with the first result",{mention:"Orbit 75"}],
+    ["Compare KB-BLUE to KB-SIGNAL",{mention:"KB-BLUE"}],
+    ["the wireless one versus the first",{attribute:"wireless"}],
+    ["the inspected item and the current item",{relation:"current"}],
+    ["the runner-up vs first",{mention:"runner-up"}],
+  ] as const) {
+    const r=resolve(text,{intent:"compare",...extra});
+    expect([r.sku,r.other],text).toEqual(["KB-BLUE","KB-SIGNAL"]);
+  }
+  for (const text of ["Compare these two","the second vs fourth","first versus first",
+    "compare first and second and third","compare the second Ledger Full against first",
+    "compare the first with KB-UNKNOWN","first and not second","first and the blue one"]) {
+    expect(resolve(text,{intent:"compare",position:1,other:2}).sku,text).toBeUndefined();
+  }
+  expect(resolve("first and second",{intent:"compare",attribute:"black"}).sku).toBeUndefined();
+  expect(resolve("first and second",{intent:"compare",relation:"previous"}).sku).toBeUndefined();
+  expect(resolve("first and second",{intent:"compare"},{...ctx,unresolved:true}).sku).toBeUndefined();
+  expect(resolve("first and second",{intent:"compare"},{...ctx,refs:reversed.refs}).trace.reason).toBe("snapshot");
+});
+
+test("A2 implicit pairs need exactly two results, and a numeric question cannot change topics",()=>{
+  const pair={...ctx,terms:cards.slice(0,2),refs:ctx.refs.slice(0,2)};
+  for (const text of ["Compare these two.", "How do they differ?", "Which is lighter for gaming?"]) {
+    const interpretation=comparisonRequest({...empty,intent:"compare"},text);
+    const r=resolveReference(pair,interpretation,text);
+    expect([r.sku,r.other]).toEqual(pair.refs);
+    expect(resolveReference(ctx,interpretation,text).sku).toBeUndefined();
+    if (text.includes("lighter")) expect(interpretation.field).toBe("weight");
+  }
+  const prompt="What makes the more expensive one better?";
+  const premium=resolve(prompt,{intent:"compare",relation:"highest"},pair);
+  expect([premium.sku,premium.other]).toEqual(["KB-BLUE","KB-SIGNAL"]);
+  const question="Which of those has higher DPI?";
+  const wrong=comparisonRequest({...empty,intent:"question",field:"price"},question);
+  expect(resolveReference(pair,wrong,question).sku).toBeUndefined();
+  expect(resolve("compare the first and second",{intent:"compare",quantity:1},pair).sku).toBeUndefined();
 });
 
 test("A2 sibling identities never become implicit displayed ranks or exact family choices",()=>{
