@@ -40,14 +40,17 @@ export function interpret(message:string,prior?:Context):{search:Search;call:Too
     search.conditions.push({code,values,operator,strength});
     changed=true;
   }
-  const rest=text.replace(/\b(under|less than|below|at most|up to|within|over|above|more than|at least)\s*(?:₹|inr|rs\.?)?\s*(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{1,2}))?(?:\s*(dpi|g|grams|buttons|hours)\b)?/g,
-    (_,word:string,n:string,d:string|undefined,unit:string|undefined)=>{
+  const rest=text.replace(/\b(?:(prefer|preferably|ideally) )?(under|less than|below|at most|up to|within|over|above|more than|at least)\s*(?:₹|inr|rs\.?)?\s*(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{1,2}))?(?:\s*(dpi|g|grams|buttons|hours)\b)?/g,
+    (_:string,modifier:string|undefined,word:string,n:string,d:string|undefined,unit:string|undefined)=>{
       const op=comparisons[word];
       const amount=n.replaceAll(",","");
+      const soft=!!modifier;
+      if (amount.length>9) ambiguous=true;
       if (unit) {
         if (d) ambiguous=true;
-        condition(unit==="hours"?"battery":unit.startsWith("g")?"weight":unit,[amount],op,false);
+        condition(unit==="hours"?"battery":unit.startsWith("g")?"weight":unit,[amount],op,soft);
       } else {
+        if (soft) ambiguous=true;
         const maximum=op==="lt" || op==="lte";
         const key=maximum?"max":"min";
         if (seen.has(key)) ambiguous=true;
@@ -67,7 +70,7 @@ export function interpret(message:string,prior?:Context):{search:Search;call:Too
     if (/^(?:without|no|exclude)$/.test(word)) { exclude=true; continue; }
     if (Object.hasOwn(categories,word)) {
       const category=categories[word as keyof typeof categories];
-      if (exclude || preferred || (search.category && search.category!==category && !replace)) return clarify;
+      if (exclude || preferred || (search.category && search.category!==category)) return clarify;
       search.category=category;
       changed=true;
     } else if (Object.hasOwn(terms,word)) {

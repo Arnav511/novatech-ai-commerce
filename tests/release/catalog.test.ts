@@ -2,6 +2,9 @@ import {afterAll,expect,test,vi} from "vitest";
 import {randomBytes,randomUUID} from "node:crypto";
 import {connect} from "@/server/db/connection";
 import {catalog} from "@/server/db/catalog";
+import {eligible} from "@/services/assistant/tools";
+import {emptySearch,type Search} from "@/domain/assistant";
+import {card,explain,ranking} from "@/domain/recommendation";
 import {publish} from "@/services/catalog";
 import {cartService} from "@/services/cart";
 import {mac} from "@/server/security/guest";
@@ -11,6 +14,39 @@ import {releaseCatalog} from "../../catalog/release";
 vi.mock("server-only",()=>({}));
 const db=connect("release-test");
 afterAll(async()=>db.$client.end());
+
+test("A1 A2 C3 C5 same-SKU evidence, preference hits, unknowns and local ranking",async()=>{
+  const query:Search={...emptySearch,category:"mouse",keywords:["gaming"],conditions:[
+    {code:"weight",operator:"lt",values:["65"],strength:"required"},
+    {code:"color",operator:"eq",values:["white"],strength:"preferred"},
+  ]};
+  const {products}=await eligible(db,query);
+  expect(products.map(p=>p.sku)).toEqual(["MS-AIM","MS-SWIFT"]);
+  for (const p of products) {
+    const details=await catalog(db).detail(p.id);
+    expect(details?.options.find(o=>o.id===p.variantId)?.sku).toBe(p.sku);
+    for (const check of p.evidence.checks) {
+      const row=details?.specifications.find(f=>f.code===check.requirement.code && (!f.value.variantId || f.value.variantId===p.variantId));
+      expect(check.fact?.id).toBe(row?.value.id);
+      expect(p.factIds).toContain(check.fact?.id);
+    }
+    expect(card(p)).not.toHaveProperty("evidence");
+  }
+  expect(products[0].evidence.checks[0]).toMatchObject({status:"match",fact:{value:54,unit:"g",state:"known"}});
+  expect(products[1].evidence.checks[1]).toMatchObject({status:"miss",fact:{value:"black"}});
+  const ranked=products.slice().reverse().sort(ranking(query,{directions:["price"],priorities:["price"],globalPrice:false}));
+  expect(ranked[0].sku).toBe("MS-SWIFT");
+  expect(explain(ranked,query)?.tradeoff).toContain("white");
+
+  const battery:Search={...emptySearch,category:"headphones",conditions:[
+    {code:"battery",operator:"gt",values:["10"],strength:"preferred"}]};
+  const list=await eligible(db,battery,undefined,60);
+  for (const [sku,status] of [["HP-LITE","unknown"],["HP-CAMPUS","inapplicable"],["HP-FOCUS","match"]])
+    expect(list.products.find(p=>p.sku===sku)?.evidence.checks[0].status).toBe(status);
+  const hard=await eligible(db,{...battery,conditions:[{...battery.conditions[0],strength:"required"}]},undefined,60);
+  expect(hard.products.map(p=>p.sku)).not.toContain("HP-LITE");
+  expect(hard.products.map(p=>p.sku)).not.toContain("HP-CAMPUS");
+});
 
 test("C1–C6 exact release count, stable repeat and independently isolated six fixtures",async()=>{
   const repo=catalog(db),before=await repo.list();

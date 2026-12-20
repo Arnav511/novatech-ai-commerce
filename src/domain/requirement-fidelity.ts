@@ -32,7 +32,7 @@ export function reviewSearch(c:Context,m:Interpretation,text:string):Review {
     const local=prefix.split(/\s+/).slice(-5).join(" ");
     const removing=withdrawal.test(local) || /\b(?:instead of|rather than)\s*$/.test(local);
     const negated=negative.test(local);
-    const optional=soft.test(local) || /^\s+(?:is )?(?:optional|nice to have)\b/i.test(lower.slice(index+source.length));
+    const optional=soft.test(local) || /^\s+(?:is )?(?:optional|nice to have|a bonus)\b/i.test(lower.slice(index+source.length));
     if (removing || (negated && (key==="purpose" || key==="category"))) {
       withdrawn.add(key);
       if (negated && !removing && key==="purpose" && before.keywords.includes(value) && !replace.test(lower)) rejected.add(key);
@@ -99,6 +99,20 @@ export function reviewSearch(c:Context,m:Interpretation,text:string):Review {
     // A citation consisting solely of another known field cannot justify a
     // second filter. Don't demand a literal English synonym for every value.
     const source=e.source.toLowerCase().trim();
+    // Numeric conditions need a verified comparator, amount and unit above.
+    // A cited adjective or an unrelated number is not evidence of a limit.
+    if (["weight","battery","buttons","dpi"].includes(key)) rejected.add(key);
+    if (key==="min" || key==="max") {
+      const numbers=source.replaceAll(",","").match(/\d+(?:\.\d+)?/g);
+      const words=/\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve) (hundred|thousand)\b/.exec(source);
+      const amount=words?(" one two three four five six seven eight nine ten eleven twelve".split(" ").indexOf(words[1])*
+        (words[2]==="hundred"?100:1000)):numbers?.length===1?Number(numbers[0]):NaN;
+      const ceiling=/\b(?:budget|cap|ceiling|spend|max(?:imum)?|limit)\b/.test(lower);
+      const floor=/\b(?:min(?:imum)?|floor)\b/.test(lower);
+      const operator=(ceiling?"lt":"gt")+(/\bexclusive\b/.test(lower)?"":"e");
+      if (Number(e.value)!==amount || /\b(?:another|extra|more|less|by|difference|cheaper|percent)\b|%/.test(lower) ||
+          ceiling===floor || (key==="max")!==ceiling || soft.test(lower) || e.op!==operator) rejected.add(key);
+    }
     const rest=[...anchors.values()].reduce((s,a)=>s.replace(a.source," "),source);
     if (!rest.replace(/\b(?:a|the|and|for|i|want|please|show|me|some|need|with)\b/g,"").match(/[\p{L}\d]/u) ||
         [...anchors.values()].some(a=>a.source.includes(source) && /\d/.test(source))) rejected.add(key);
@@ -107,7 +121,9 @@ export function reviewSearch(c:Context,m:Interpretation,text:string):Review {
   if (rejected.size || edits.size>10) return fail();
   const delta={...m,changes:[...edits.values()]};
   if (delta.intent==="refine" && edits.has("purpose") && replace.test(lower)) delta.intent="correct_requirements";
-  const restart=delta.intent==="discover" && (c.unresolved || /\b(?:start over|new search|from scratch)\b/i.test(lower));
+  const switching=before.category && anchors.has("category") && anchors.get("category")?.value!==before.category &&
+    (delta.intent==="discover" || replace.test(lower));
+  const restart=switching || delta.intent==="discover" && (c.unresolved || /\b(?:start over|new search|from scratch)\b/i.test(lower));
   const search=applyChanges(restart?{search:emptySearch,refs:[]}:c,delta,text);
   if (!search) return {rejected:[...edits.keys()],corrected:[]};
   if (search.min && search.max && (Number(search.min)>Number(search.max) ||

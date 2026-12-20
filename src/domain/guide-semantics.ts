@@ -52,7 +52,7 @@ export const purposes = new Set(["office", "coding", "programming", "gaming", "m
 export function applyChanges(c: Context, m: Interpretation, text: string): Search | undefined {
   if (m.unresolved || !m.changes.length) return;
   const category = m.changes.find(x => x.key === "category");
-  const fresh = m.intent === "discover" && category && category.value !== c.search.category;
+  const fresh = m.intent === "discover" && c.search.category && category && category.value !== c.search.category;
   const result = structuredClone(fresh ? emptySearch : c.search);
   const seen = new Set<string>();
   for (const { key, op, value, strength, source } of m.changes) {
@@ -73,7 +73,7 @@ export function applyChanges(c: Context, m: Interpretation, text: string): Searc
       result[key] = Number(value).toFixed(2);
       result[key === "max" ? "maxInclusive" : "minInclusive"] = op.endsWith("e");
     } else {
-      result.conditions = result.conditions.filter(x => x.code !== key || x.strength !== strength);
+      result.conditions = result.conditions.filter(x => x.code !== key || (op !== "drop" && x.strength !== strength));
       if (op === "drop") continue;
       const rule = key === "color" ? optionRules.color : Object.values(dictionary).find(group => Object.hasOwn(group, key))?.[key];
       const values = key === "connections" && value === "wireless" ? ["Bluetooth", "receiver"] :

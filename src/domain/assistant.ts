@@ -62,11 +62,22 @@ export const decisionSchema=z.strictObject({
   skus:z.array(sku).max(5),
 });
 export type Decision=z.infer<typeof decisionSchema>;
-const recommendation=z.strictObject({sku,variantId:z.uuid(),price:z.string(),revision:z.string(),stock:z.int(),
+export const recommendation=z.strictObject({sku,variantId:z.uuid(),price:z.string(),revision:z.string(),stock:z.int(),
   name:z.string().optional(),option:z.string().optional(),product:z.string().optional(),
   category:z.string().optional(),connections:z.array(z.string()).max(10).optional()});
 export type Recommendation=z.infer<typeof recommendation>;
+const direction=z.enum(["weight","price","buttons","battery"]);
+// Local session state only. Neither the semantic packet nor the search tool
+// receives these ranking instructions.
+const preferences=z.strictObject({
+  directions:z.array(direction).max(4),
+  priorities:z.array(direction).max(4),
+  globalPrice:z.boolean(),
+});
+export type Preferences=z.infer<typeof preferences>;
 export const contextSchema=z.strictObject({search:searchSchema,refs:z.array(sku).max(5),
+  preferences:preferences.optional(),
+  issue:z.enum(["budget","preference"]).optional(),
   unresolved:z.boolean().optional(),terms:z.array(recommendation).max(5).optional(),focus:sku.optional(),resultsUntil:z.int().optional(),
   inspected:sku.optional(),previous:sku.optional(),family:z.uuid().optional(),
   alternatives:z.array(recommendation).max(20).optional(),
@@ -80,6 +91,7 @@ export type Candidate={
   image:string|null;alt:string|null;option:string;facts:string[];unmet:string[];connections?:string[];
 };
 export type GuideResult={
+  advice?:{sku:string;reason:string;tradeoff?:string};
   turnId:string; kind:Decision["kind"]|"added"|"canceled"; text:string; products:Candidate[]; simulated:boolean;
   proposal?:Proposal;mutation?:Mutation;
   summary?:GuideSummary;resultPosition?:number;

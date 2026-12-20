@@ -1,4 +1,5 @@
-import type {Candidate,Context} from "./assistant";
+import type {Preferences,Context} from "./assistant";
+import {factText,numeric,valueComparison,type Verified} from "./recommendation";
 import {formatPrice,labels} from "./discovery";
 import {allChoices} from "./shopping-intent";
 import {topicOf,type Topic} from "./guide-language";
@@ -50,7 +51,7 @@ export function questionField(text:string) {
   return /^(how|what|does|do|has|is|can|tell)\b/i.test(text)?topicOf(words):undefined;
 }
 
-export function describeChoice(p:Candidate,position:number,option:string|undefined,field?:Topic,family?:string) {
+export function describeChoice(p:Verified,position:number,option:string|undefined,field?:Topic,family?:string) {
   const price=formatPrice(BigInt(p.price.replace(".","")));
   const item=(position?"Result "+position+" · ":"")+p.name+(option?" ("+option+")":"");
   const stock=p.stock+" in stock";
@@ -61,32 +62,31 @@ export function describeChoice(p:Candidate,position:number,option:string|undefin
   if (field==="stock") return item+" · "+stock+".";
   if (field==="unsupported") return item+" · I can’t verify that claim from the catalog.";
   const label=labels[field];
-  const fact=p.facts.find(s=>s.startsWith(label+" "));
-  if (!fact) return item+" · The catalog doesn’t list "+label.toLowerCase()+" for this item.";
-  if (fact.endsWith(" unknown")) return item+" · "+fact+". The catalog has no verified value.";
-  if (fact.endsWith(" inapplicable")) return item+" · "+fact+
+  const value=factText(p,field);
+  if (!value) return item+" · The catalog doesn’t list "+label.toLowerCase()+" for this item.";
+  const fact=label+" "+value;
+  if (value==="unknown") return item+" · "+fact+". The catalog has no verified value.";
+  if (value==="inapplicable") return item+" · "+fact+
     (field==="battery"?". Battery charging doesn’t apply to this wired model.":".");
   return item+" · "+fact+".";
 }
 
 // A2. Both inputs are revalidated catalog variants. Offer measurable
 // differences, never a quality judgement inferred from price or DPI.
-export function describePair(a:Candidate,i:number,b:Candidate,j:number,field?:Topic) {
-  const fact=(p:Candidate,key:string)=>p.facts.find(f=>f.startsWith(labels[key]+" "))?.slice(labels[key].length+1);
-  const short=(p:Candidate,rank:number)=>{
-    const heading=describeChoice(p,rank,fact(p,"color"),field??"price");
+export function describePair(a:Verified,i:number,b:Verified,j:number,field?:Topic,prefs?:Preferences) {
+  const short=(p:Verified,rank:number)=>{
+    const heading=describeChoice(p,rank,factText(p,"color"),field??"price");
     if (field && field!=="price") return heading;
     const differences=p.facts.filter(f=>!b.facts.includes(f) || !a.facts.includes(f))
       .filter(f=>!f.startsWith("Colour ")).slice(0,3);
     return heading+(differences.length?" "+differences.join(", ")+".":"");
   };
   const details=short(a,i)+" "+short(b,j);
-  if (field!=="dpi" && field!=="weight" && field!=="price") return details;
-  const value=(p:Candidate)=>Number(field==="price"?p.price:fact(p,field));
-  const x=value(a),y=value(b);
-  if (!Number.isFinite(x) || !Number.isFinite(y) || x===y) return details;
+  if (field==="price") return details+" "+valueComparison(a,b,prefs);
+  if (field!=="dpi" && field!=="weight") return details;
+  const x=numeric(a,field),y=numeric(b,field);
+  if (x===undefined || y===undefined || x===y) return details;
   if (field==="dpi") return details+" "+(x>y?a:b).name+
     " has the higher listed DPI. That allows greater pointer sensitivity, but does not establish accuracy.";
-  return details+" "+(x<y?a:b).name+(field==="weight"?" is lighter.":
-    " costs less. The higher price alone doesn’t establish better quality.");
+  return details+" "+(x<y?a:b).name+" is lighter.";
 }

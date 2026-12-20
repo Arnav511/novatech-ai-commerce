@@ -45,6 +45,10 @@ function forget(key?:string) {
 }
 
 type Inspection={turn:string;sku:string}|null;
+function RecommendationNote({advice}:{advice:NonNullable<GuideResult["advice"]>}) {
+  return <p><strong>Why this pick</strong> · {advice.reason}{advice.tradeoff && <> {advice.tradeoff}</>}</p>;
+}
+
 export function Guide({close,inspection,onInspect}:{close:()=>void;inspection:Inspection;onInspect:(value:Inspection)=>void}) {
   const {syncGuide,cart,busy,unresolved}=useCart();
   const [retry,setRetry]=useState<Attempt>();
@@ -215,6 +219,7 @@ export function Guide({close,inspection,onInspect}:{close:()=>void;inspection:In
         {answer && <>{answer.products.length>0 && (!access?.summary || answer.turnId!==access.priorTurnId) &&
             <small>Earlier results · check current requirements before choosing</small>}<p>{answer.text}</p>
           {answer.products.map((product,position)=><div key={product.sku}>
+            {answer.advice?.sku===product.sku && <RecommendationNote advice={answer.advice}/>}
             <span className="result-number">Result {answer.resultPosition??position+1}</span>
             <ProductCard product={product} onInspect={()=>{
               onInspect({turn:answer.turnId,sku:product.sku});
@@ -235,7 +240,9 @@ export function Guide({close,inspection,onInspect}:{close:()=>void;inspection:In
       </div>
     </section> : <p role="status">This review is no longer active. Request a fresh review.</p>)}
     {(retry || recovery) && <button className="guide-retry" disabled={blocked} onClick={()=>act("retry")}>Check original request</button>}
-    <div role="status" className="guide-status">{pending || error || history.at(-1)?.answer?.text && <span className="sr-only">{history.at(-1)?.answer?.text}</span>}</div>
+    <div role="status" className="guide-status">{pending || error || history.at(-1)?.answer?.text && <span className="sr-only">
+      {history.at(-1)?.answer?.text} {history.at(-1)?.answer?.advice?.reason} {history.at(-1)?.answer?.advice?.tradeoff}
+    </span>}</div>
     {access?.enabled && <>
       {external && !live && <label className="guide-consent">
         <input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)}/>

@@ -4,7 +4,12 @@ import {isDeepStrictEqual} from "node:util";
 import {and,eq,sql} from "drizzle-orm";
 import {z} from "zod";
 import {contextSchema,decisionSchema,GuideError,invalid,limits,stale,timeout,turnBody,toolCall,
-  type Candidate,type Context,type GuideResult,type TurnBody,type ToolCall,type Search} from "@/domain/assistant";
+  recommendation,type Recommendation,type Context,type GuideResult,type TurnBody,type ToolCall,type Search} from "@/domain/assistant";
+import {card,explain,factText,type Verified} from "@/domain/recommendation";
+import {adjustment,coherent,globalPreferences} from "@/domain/shopping-adjustments";
+import {education} from "@/domain/guide-expertise";
+import {formatPrice} from "@/domain/discovery";
+import {paise} from "@/domain/catalog";
 import {describeChoice,describePair,familyOf,forgetChoice,questionField,selectedVariant,variantChoice} from "@/domain/guide-context";
 import {topic,type Topic} from "@/domain/guide-language";
 import {intent,packet,proposedCount,type Interpretation} from "@/domain/guide-semantics";
@@ -56,7 +61,7 @@ async function start(db:Database,auth:Auth,key:string,body:TurnBody,network:stri
     if (busy) throw new GuideError("BUSY",409,"Another Guide request is in progress. Please wait.");
     let context=prior?contextSchema.parse(prior.context):undefined;
     const expired=!!context?.resultsUntil && context.resultsUntil<=access.now;
-    if (expired && context) context={search:context.search,refs:[]};
+    if (expired && context) context={search:context.search,preferences:context.preferences,refs:[]};
     if (evaluation && access.role!=="owner") throw closed();
     // Resuming with a new isolated identity must not grant another minute/day quota.
     await traffic(tx,access.now,evaluation?"owner-evaluation":access.inviteId,access.role,network);
@@ -74,7 +79,7 @@ async function start(db:Database,auth:Auth,key:string,body:TurnBody,network:stri
     }
     const [row]=await tx.insert(turns).values({sessionId:access.id,requestKey:key,inputMac,state:"pending",
       context:context && !evaluation && !recognize(body.message,context.refs,context.terms)?
-        {search:context.search,refs:[],unresolved:true}:null,
+        {search:context.search,preferences:context.preferences,refs:[],unresolved:true}:null,
       createdAt:sql`clock_timestamp()`,expiresAt:new Date(Math.min(access.now+1800000,+access.expiresAt))}).returning();
     return {row,replay:false as const,context,revision:cart.revision,expired};
   });
@@ -141,7 +146,8 @@ async function dispatch(db:Database,auth:Auth,id:string,provider:Adapter,input:I
   return reply;
 }
 
-async function run(db:Database,auth:Auth,id:string,provider:Adapter,search:Search,intent:ToolCall|null,signal:AbortSignal) {
+async function run(db:Database,auth:Auth,id:string,provider:Adapter,search:Search,intent:ToolCall|null,signal:AbortSignal,
+  preferences?:Context["preferences"]) {
   let evidence:Evidence|undefined;
   let tools=0,retries=0;
   let callId:string|undefined;
@@ -160,7 +166,7 @@ async function run(db:Database,auth:Auth,id:string,provider:Adapter,search:Searc
     if (!intent || ++tools>limits.tools) throw invalid();
     await db.transaction(tx=>verify(tx,auth,id));
     callId=reply.callId;
-    evidence=await execute(db,auth.guest,search,intent,reply.output).finally(timer("catalog"));
+    evidence=await execute(db,auth.guest,search,intent,reply.output,preferences).finally(timer("catalog"));
     // Browser reads need no model echo. Re-read and compare the decision below.
     // Retain the quote handshake and the historical evaluation protocol.
     if (auth.browser && intent.name!=="propose_add") return evidence;
@@ -235,9 +241,9 @@ async function focusReply(db:Database,auth:Auth,row:Turn,prior:Context,sku:strin
   let context=forgetChoice(prior);
   const shown=prior.terms??[];
   let outcome=replay??(sku?"selected":"ambiguous");
-  let product:Candidate|undefined,comparison:Candidate|undefined;
+  let product:Verified|undefined,comparison:Verified|undefined;
   if (outcome==="selected") {
-    const {products:models,alternatives}=await eligible(db,prior.search,undefined,60).finally(timer("catalog"));
+    const {products:models,alternatives}=await eligible(db,prior.search,undefined,60,prior.preferences).finally(timer("catalog"));
     const current=[...models,...alternatives];
     const unchanged=shown.length===prior.refs.length && shown.every((term,i)=>
       term.sku===prior.refs[i] && current.some(c=>c.sku===term.sku && isDeepStrictEqual(reference(c),term)));
@@ -258,7 +264,7 @@ async function focusReply(db:Database,auth:Auth,row:Turn,prior:Context,sku:strin
     else {
       if (replay) throw stale();
       outcome="stale";
-      context={search:prior.search,refs:[]};
+      context={search:prior.search,preferences:prior.preferences,refs:[]};
     }
   }
   await db.transaction(async tx=>{
@@ -270,30 +276,34 @@ async function focusReply(db:Database,auth:Auth,row:Turn,prior:Context,sku:strin
   const selected=allChoices(prior).find(t=>t.sku===product?.sku);
   const index=selected?shown.findIndex(t=>t.product===selected.product):-1;
   const position=index<0?undefined:index+1;
-  const text=product && comparison?describePair(product,index+1,comparison,prior.refs.indexOf(comparison.sku)+1,field):
+  const text=product && comparison?describePair(product,index+1,comparison,prior.refs.indexOf(comparison.sku)+1,field,prior.preferences):
     product?
     describeChoice(product,index+1,selected?.option,field,family):
     outcome==="stale"?"Those results have changed. Search again to see current options.":
       "Which item did you mean? Choose a result number or name from the latest list.";
   return {kind:product?"matches":"clarify",turnId:row.id,expiresAt:row.expiresAt.toISOString(),simulated:!paid,
-    resultPosition:position,products:product?[product]:[],text,summary:summarize(context)};
+    resultPosition:position,products:product?[card(product)]:[],text,summary:summarize(context)};
 }
 
-function reference({sku,variantId,stock,price,revision,name,facts,id,category,connections}:Candidate) {
-  return {sku,variantId,stock,price,revision,name,product:id,category,connections,option:facts.find(f=>f.startsWith("Colour "))?.slice(7)};
+function reference(item:Verified) {
+  const {sku,variantId,stock,price,revision,name,id,category,connections}=item;
+  return {sku,variantId,stock,price,revision,name,product:id,category,connections,option:factText(item,"color")};
 }
 
 async function namedSnapshot(db:Database,context:Context,row:Turn,m:Interpretation):Promise<Context|undefined> {
   const key=m.mention!.toLowerCase();
-  const {products,alternatives}=await eligible(db,context.search,undefined,60);
+  const {products,alternatives}=await eligible(db,context.search,undefined,60,context.preferences);
   const matches=[...products,...alternatives].filter(p=>p.name.toLowerCase()===key || p.sku.toLowerCase()===key);
   if (!matches.length || new Set(matches.map(p=>p.id)).size!==1) return;
   const primary=matches[0];
-  return {search:context.search,refs:[primary.sku],terms:[reference(primary)],
+  return {search:context.search,preferences:context.preferences,refs:[primary.sku],terms:[reference(primary)],
     alternatives:matches.slice(1).map(reference),resultsUntil:+row.expiresAt};
 }
 
 const explanations:Record<string,string>={
+  budget:"What exact INR price range or maximum should I use? I’ve paused the previous results.",
+  preference:"Which preference should I keep? Please specify any required limit.",
+  category:"Which category should I use: keyboards, mice or headphones?",
   privacy:"Please send a shorter request without personal details, links or credentials. I can only read the catalog and your cart without addition approval. Earlier choices are paused.",
   requirements:"Please clarify your requirements before choosing an item. Earlier results are paused.",
   unsupported:"I can search products, read your cart or help add one item type. Use the manual cart to edit items. Purchasing is unavailable.",
@@ -325,7 +335,7 @@ async function literalTarget(db:Database,prior:Context,row:Turn,m:Interpretation
   if (!count) return;
   // A literal lookup supplied no numbered result. Retain an unranked
   // snapshot for the draft and quote, never authority over "the first".
-  const context:Context=old?prior:{search:{...prior.search,category:group},refs:[],terms:[],alternatives:[ref],resultsUntil:+row.expiresAt};
+  const context:Context=old?prior:{search:{...prior.search,category:group},preferences:prior.preferences,refs:[],terms:[],alternatives:[ref],resultsUntil:+row.expiresAt};
   return {context,count,sku};
 }
 
@@ -351,6 +361,16 @@ async function processTurn(db:Database,auth:Auth,key:string,request:TurnBody,pro
       const stored=z.object({dialogue}).safeParse(row.result);
       if (stored.success) return conversationalReply(row,context,stored.data.dialogue,paid);
     }
+    const lesson=!evaluation && education(body.message);
+    if (lesson && (!replay || z.object({lesson:z.literal(true)}).safeParse(row.result).success)) {
+      const state:Context={...context??{search:emptySearch,refs:[]},draft:undefined};
+      await db.transaction(async tx=>{
+        await verify(tx,auth,row.id,replay?"done":"pending");
+        if (!replay) await tx.update(turns).set({state:"done",context:state,result:{lesson:true}}).where(eq(turns.id,row.id));
+      }).finally(timer("persist"));
+      return {kind:"matches",products:[],text:lesson,simulated:!paid,turnId:row.id,
+        expiresAt:row.expiresAt.toISOString(),summary:summarize(state)};
+    }
     const action=recognize(body.message,context?.refs??[],context?.terms);
     if (evaluation && action) throw closed(); // Q6 is read-only even for a direct shopper command.
     if (action && !replay && !context?.unresolved) {
@@ -370,8 +390,20 @@ async function processTurn(db:Database,auth:Auth,key:string,request:TurnBody,pro
     let interpreted=false;
     let suspended=context?.unresolved??false;
     let reason:string|undefined;
-    if (!evaluation && !replay && next.call?.name!=="read_cart") {
-      let prior:Context=context??{search:emptySearch,refs:[]};
+    let preferences=context?.preferences;
+    let anchor:Recommendation|undefined;
+    let pendingIssue=context?.issue;
+    let prior:Context=context??{search:emptySearch,refs:[]};
+    const text=body.message;
+    const route=!evaluation && !replay && next.call?.name!=="read_cart";
+    const focus=(sku:string|null,field?:Topic,family?:string,other?:string)=>
+      focusReply(db,auth,row,prior,sku,paid,field,undefined,family,text,other);
+    const cancel=()=>{
+      if (replay) throw stale();
+      return conversation(db,auth,row,body,prior,admission.revision,provider,deadline);
+    };
+    let adjusted=false;
+    if (route) {
       // Do not let a partial local filter resolve a previously uncertain change.
       if (prior.unresolved) next={search:prior.search,call:null};
       if (body.inspectedSku && (prior.refs.includes(body.inspectedSku) || prior.focus===body.inspectedSku)) {
@@ -379,13 +411,57 @@ async function processTurn(db:Database,auth:Auth,key:string,request:TurnBody,pro
         prior={...forgetChoice(prior),inspected:body.inspectedSku,
           previous:last!==body.inspectedSku?last:prior.previous};
       }
-      const text=body.message;
+      if (cancels(text) || /^(?:no thanks|i(?:'ll| will) (?:pass|keep (?:my|the) (?:current |old )?(?:keyboard|mouse|headphones)))[.!]?$/i.test(text))
+        return await cancel();
+      const edit=variantChoice(text,prior)===undefined?adjustment(text,prior):undefined;
+      const cheaper=/^(?:(?:wait|please)[, ]+)?(?:(?:show|find|suggest|recommend)(?: me)? (?:something cheaper|a cheaper (?:one|alternative|option))|can i save money without losing what i need)(?: than (.+?))?[?!.]?$/i.exec(text);
+      if (cheaper && !prior.unresolved) {
+        adjusted=true;
+        const target=cheaper[1]?inspectReference(cheaper[1],prior):
+          prior.draft?.target??prior.focus??prior.inspected??(prior.refs.length===1?prior.refs[0]:undefined);
+        anchor=allChoices(prior).find(t=>t.sku===target);
+        if (!anchor || prior.family || prior.draft?.family || prior.draft && prior.draft.until<=Date.now())
+          return await focus(null);
+        const search={...prior.search,max:anchor.price,maxInclusive:false};
+        next={search,call:{name:"search_products",args:search}};
+        interpreted=true;
+      } else if (edit) {
+        adjusted=true;
+        interpreted=true;
+        if ("issue" in edit) {
+          reason=pendingIssue=edit.issue;
+          suspended=true;
+          next={search:prior.search,call:null};
+        } else {
+          preferences=edit.preferences;
+          suspended=false;
+          const search=edit.search;
+          if (!search.category) reason="category";
+          // Preserve the original typed search tool path for phrases it already handles.
+          if (search.category && (next.call?.name==="search_products" || interpret(text).call?.name==="search_products"))
+            interpreted=false;
+          next={search,call:search.category?{name:"search_products",args:search}:null};
+        }
+      }
+    }
+    if (route && !adjusted) {
       const draft=(target:string|null,quantity:number|null,family?:string)=>
         conversation(db,auth,row,body,prior,admission.revision,provider,deadline,undefined,{target,quantity,family});
-      const focus=(sku:string|null,field?:Topic,family?:string,other?:string)=>
-        focusReply(db,auth,row,prior,sku,paid,field,undefined,family,text,other);
-      const cancel=()=>conversation(db,auth,row,body,prior,admission.revision,provider,deadline);
-      if (cancels(text)) return await cancel();
+      if (!prior.unresolved && /^(?:is the (?:more )?expensive one worth it|what do i get for the extra money|why is (?:this|that) (?:mouse|keyboard|one|product) more expensive)[?!.]?$/i.test(text)) {
+        if (prior.refs.length!==2 || prior.family) return await focus(null);
+        const [first,second]=prior.terms??[];
+        if (!first || !second || first.price===second.price) return await focus(null);
+        const [high,low]=paise(first.price)>paise(second.price)?[first,second]:[second,first];
+        if (text.toLowerCase().startsWith("why") && (prior.focus??prior.inspected)!==high.sku) return await focus(null);
+        return await focus(high.sku,"price",undefined,low.sku);
+      }
+      const about=/^what(?: is|'s) (?:the )?(dpi|weight|battery life|connectivity|layout|switch type) (?:of|on) (.+?)[?!.]?$/i.exec(text);
+      if (about) {
+        const target=about[2].replace(/ (keyboard|mouse|headphones)$/i," one");
+        const found=inspectReference(target,prior);
+        const category=/ (keyboard|mouse|headphones)$/i.exec(about[2])?.[1].toLowerCase();
+        return await focus(found && (!category || category===prior.search.category)?found:null,questionField(text));
+      }
       const selection=readOnlySelection(text,prior);
       if (selection!==undefined) return await focus(selection);
       const variant=variantChoice(text,prior);
@@ -417,8 +493,7 @@ async function processTurn(db:Database,auth:Auth,key:string,request:TurnBody,pro
       // Words such as cart, want or like are insufficient evidence on their own.
       const frame=shoppingFrame(text,prior);
       const correction=prior.draft && /\b(actually|instead|make|change|switch|meant)\b/i.test(text);
-      const alternatives=prior.draft?.target && /\bcheaper\b/i.test(text) && /\b(show|find|suggest|recommend|see)\b/i.test(text);
-      if (frame && !alternatives && (!next.call || correction) && !isReadOnlyReference(text.replace(/\?$/,"")) &&
+      if (frame && (!next.call || correction) && !isReadOnlyReference(text.replace(/\?$/,"")) &&
           (/\b(add|put|include|place|review|toss|pop)\b/i.test(text) ||
             prior.draft && !/\b(cart|basket)\b/i.test(text)))
         return await conversation(db,auth,row,body,prior,admission.revision,provider,deadline,frame);
@@ -447,26 +522,6 @@ async function processTurn(db:Database,auth:Auth,key:string,request:TurnBody,pro
         if (!m || m.unresolved || m.intent==="ambiguous") {
           suspended=true;
           reason=!m?"privacy":"requirements";
-        } else if (alternatives && !prior.unresolved && prior.search.category &&
-            ["discover","refine","correct_requirements"].includes(m.intent) && !m.changes.length &&
-            !m.quantity && !m.mention && !m.position && !m.other && !m.amount && !m.attribute &&
-            (!m.relation || m.relation==="lowest") && !/\d|₹|\b(not|never|without|except|add|or)\b/i.test(text)) {
-          // A relative budget needs a verified anchor. Discard the abandoned draft.
-          const seen=allChoices(prior).find(t=>t.sku===prior.draft?.target);
-          const item=seen && (await eligible(db,prior.search,seen.sku)).products[0];
-          if (!item || !isDeepStrictEqual(reference(item),seen) || prior.draft!.until<=Date.now()) return await cancel();
-          const review=reviewSearch(prior,{...m,intent:"refine",changes:[
-            {key:"max",op:"lt",strength:"required",value:item.price,source:"cheaper"},
-          ]},text);
-          const search=review.search;
-          if (!search || search.category!==prior.search.category || search.max!==item.price || search.maxInclusive) {
-            suspended=true;
-            reason="requirements";
-            observe?.(diagnostic(m,prior.search,{corrected:[],rejected:["max"]}));
-          } else {
-            observe?.(diagnostic(m,prior.search,{...review,corrected:[...review.corrected,"max"]}));
-            next={search,call:{name:"search_products",args:search}};
-          }
         } else if (m.intent==="add" && codes.length) {
           const target=!prior.unresolved && !admission.expired && codes.length===1?
             await literalTarget(db,prior,row,m,text,codes[0]):undefined;
@@ -548,31 +603,57 @@ async function processTurn(db:Database,auth:Auth,key:string,request:TurnBody,pro
         }
       }
     }
+    if (route) {
+      if (!anchor && next.call?.name==="search_products" && !coherent(next.search)) {
+        reason=pendingIssue="budget";
+        suspended=interpreted=true;
+        next={search:prior.search,call:null};
+      }
+      if (prior.search.category && next.search.category!==prior.search.category)
+        preferences=globalPreferences(preferences);
+    }
     const {search,call}=replay
       ? {search:context.search,call:z.object({call:toolCall.nullable()}).parse(row.result).call}
       : next;
-    if (replay) reason=z.object({reason:z.string().optional()}).parse(row.result).reason;
+    if (replay) {
+      const saved=z.object({reason:z.string().optional(),anchor:recommendation.optional()}).parse(row.result);
+      reason=saved.reason;
+      anchor=saved.anchor;
+    }
     const planned=replay ? z.object({decision:decisionSchema}).parse(row.result).decision : interpreted?undefined:
-      (await run(db,auth,row.id,provider,search,call,deadline)).decision;
+      (await run(db,auth,row.id,provider,search,call,deadline,preferences)).decision;
     // Resolve facts again after the provider wait, including on response-loss recovery.
     await db.transaction(tx=>verify(tx,auth,row.id,replay?"done":"pending"));
-    const current=call?await execute(db,auth.guest,search,call,call).finally(timer("catalog")):{...question,text:clarification(body.message,context?.refs??[])};
+    let compared:Verified|undefined;
+    if (anchor) {
+      // The new strict ceiling intentionally excludes the anchor. Verify its
+      // identity and original terms separately, including on response replay.
+      compared=(await eligible(db,{...search,maxInclusive:true},anchor.sku)).products[0];
+      if (!compared || !isDeepStrictEqual(reference(compared),anchor)) {
+        if (replay || !context) throw stale();
+        return await focusReply(db,auth,row,context,anchor.sku,paid);
+      }
+    }
+    const current=call?await execute(db,auth.guest,search,call,call,preferences).finally(timer("catalog")):{...question,text:clarification(body.message,context?.refs??[])};
     const decision=decisionSchema.parse(planned??current.decision);
     if (!isDeepStrictEqual(current.decision,decision)) throw stale();
     const listing=call?.name==="search_products" || call?.name==="get_variant";
-    const refs=listing?decision.skus:context?.refs??[];
-    const terms=listing?current.products.map(reference):context?.terms;
-    const alternatives=listing?current.alternatives?.map(reference):context?.alternatives;
-    const snapshot=contextSchema.parse(suspended && !listing?{search,refs:[],unresolved:true}:{...(call?.name==="read_cart" && context?{...context,draft:undefined}:{}),
-      search,refs,terms,alternatives,resultsUntil:listing?+row.expiresAt:context?.resultsUntil});
+    const snapshot=contextSchema.parse(suspended && !listing?{search,preferences,issue:pendingIssue,refs:[],unresolved:true}:
+      listing?{search,preferences,refs:decision.skus,terms:current.products.map(reference),
+        alternatives:current.alternatives?.map(reference),resultsUntil:+row.expiresAt}:
+        {refs:[],...(reason==="category"?{}:context),search,preferences,draft:undefined});
     await db.transaction(async tx=>{
-      await verify(tx,auth,row.id,replay?"done":"pending");
+      const access=await verify(tx,auth,row.id,replay?"done":"pending");
+      if (anchor && !replay && context?.resultsUntil && context.resultsUntil<=access.now) throw stale();
       if (!replay) {
         requireTime("commit");
-        await tx.update(turns).set({state:"done",result:{decision,call,reason},context:snapshot}).where(eq(turns.id,row.id));
+        await tx.update(turns).set({state:"done",result:{decision,call,reason,anchor},context:snapshot}).where(eq(turns.id,row.id));
       }
     }).finally(timer("persist"));
-    return {turnId:row.id,kind:decision.kind,products:current.products,text:reason?explanations[reason]:current.text,simulated:!paid,
+    const first=current.products[0];
+    const saving=compared && first?"You save "+formatPrice(paise(compared.price)-paise(first.price))+" on "+first.name+" versus "+compared.name+". ":"";
+    return {turnId:row.id,kind:decision.kind,products:current.products.map(card),text:reason?explanations[reason]:saving+current.text,simulated:!paid,
+      advice:listing?explain(current.products,search,preferences,compared):undefined,
       expiresAt:row.expiresAt.toISOString(),summary:summarize(snapshot)};
   } catch (error) {
     if (!replay) await db.update(turns).set({state:"failed"}).where(and(eq(turns.id,row.id),eq(turns.state,"pending"))).finally(timer("persist"));

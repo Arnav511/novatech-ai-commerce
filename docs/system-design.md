@@ -4,6 +4,33 @@
 
 [Requirements](product-requirements.md), [D1–D8](requirements-review.md) and [P1–P6](technical-planning.md#decision-record) govern implementation. Introduce entities only as milestones need them, starting with catalog persistence in M2. Deliberate cart opening and successful modification renew inactivity expiry. Plan an early preview after M3 subject to hosting approval. Visual decisions remain owner-led. The approval record in technical planning supersedes earlier proposal wording.
 
+## M8.2E.8B · Grounded shopping advice · 20 December 2026
+
+**Boundary.** This extends A1–A2 within C1–C6, D5, Q1–Q3 and Q5–Q7. The owner approved a bounded release increment. The proposed SI identifiers from the audit are not new release gates. A3–A4, D4, G3 and D7 still control authority, privacy and spending. No changes to provider schemas, attempts, model, campaigns or diagnostic collection.
+
+**Requirements and memory.** `shopping-adjustments.ts` handles complete budget and preference edits. INR operations use integer paise. More or less changes a known maximum and keeps its boundary. A replacement sets the stated bound. Invalid ranges, unclear arithmetic or conflicting requirements pause results and clear actionable choices. A price difference is not a budget change. `requirement-fidelity.ts` independently checks semantic edits. A cited adjective cannot supply a numerical threshold. The semantic path remains available for unfamiliar language.
+
+Existing strict contexts accept optional, session-only directions and priorities (price and weight down, battery and programmable buttons up), an explicit global lower-price preference and bounded clarification state. They carry no free text and stay outside the provider packet. Remove a facet across strengths, use an explicit replacement or optionality change to relax it, or reset preferences while retaining requirements. Category transitions discard previous terms, focus, inspections, pending drafts and incompatible filters. A complete switch can explicitly retain the same budget. A new turn still supersedes the previous purchase review.
+
+**Ranking and grounding.** The existing SQL filter, publication, available stock and required checks run before ranking. All conditions must hold on one variant. The server links product, SKU, variant, revision, applicable fact IDs, units, typed values and conditions. Missing, unknown and inapplicable facts never satisfy a mandatory check. An explicit priority compares verified directional values first. Then compare missed preferences, requested directions in order, recorded use-case matches for personalized results, lower paise and stable SKU. Choose one representative per product and at most five cards. Without new preferences retain the existing preference-count and price policy. This is a transparent ordering policy, not a quality score.
+
+`recommendation.ts` projects reasons and limitations from those records. Compare two revalidated variants for a price premium. For cheaper options, verify the anchor identity, price, stock and revision again, including on replay. Require a strict lower price while retaining hard constraints. Explain savings and available trade-offs. On failure show a bounded blocker or request a fresh selection. A broader price query only checks for stock outside a range and does not establish that those products meet every other condition. No filter is automatically relaxed.
+
+`guide-expertise.ts` separates eight reviewed educational answers from typed rules and links the sources and review date. These explain concepts only. Store-specific facts must come from the applicable variant. No generated expert prose, product inference from external examples, persistent profile, extra round trip, arbitrary weights or retrieval service. A complete lesson uses no model calls, preserves discovery context and discards purchase drafts. Product questions and value comparisons verify the displayed identities through the existing focus path.
+
+### Frontend handoff
+
+`src/domain/assistant.ts` adds only `GuideResult.advice?: {sku:string; reason:string; tradeoff?:string}` to the response. Omitted fields are absent, never null. Existing `text`, `products`, `resultPosition`, `summary`, `proposal` and mutation semantics remain. These illustrative JSON fragments omit unrelated fields.
+
+```json
+{"kind":"matches","advice":{"sku":"MS-AIM","reason":"Aim 54 is listed for gaming · 54 g for your lighter-weight preference.","tradeoff":"Swift 60 also meets the requirements and saves ₹3,600.00."}}
+{"kind":"matches","products":[],"text":"I don’t have a reviewed explanation for that yet. I can explain DPI, connectivity or battery life."}
+```
+
+Coordinate `src/features/guide.tsx` with `src/services/assistant/guide.ts` and the unchanged `src/features/catalog/product-card.tsx`. Render the answer as text even with no cards. Place the optional note once alongside the matching SKU in the same turn. Preserve result order, product `id`, `variantId` and exact `sku` for inspection and future media. Use plain text and a polite status announcement. Keep existing progress, retry, expiration, reset and manual browsing. Suppress unmatched advice and leave earlier results historical. Never infer reviews, compatibility, savings, stock, explanations, quantities or purchase authority in the client. Only the existing server-issued proposal enables review.
+
+**Limits.** These controls cover bounded English edits and examples. Unsupported or compound requests may require clarification. Relative value depends on the shopper’s priorities. Offline fixtures do not measure human helpfulness or model comprehension. M8.2E.8C requires a separately reviewed general-education boundary, adversarial claim tests and a decision on cost, disclosure and live evaluation before any activation.
+
 ## M8.2E.7E · Grounded read-only display selection · 20 December 2026
 
 A1–A4, G3, D4, D7–D8, Q1–Q2 and Q5–Q6. This supersedes the 7B selection decision for complete choices. The owner’s 7D aggregate findings establish that both failed live turns had the right intent and rank. A supplementary model mention vetoed resolution before catalog revalidation. Display order and the evaluation were correct. The literal and its meaning remain unknown. More synonyms or another round of prompt tuning would leave the same unnecessary dependency.
