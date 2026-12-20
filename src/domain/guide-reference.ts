@@ -1,9 +1,10 @@
 import {z} from "zod";
 import type {Context,Recommendation} from "./assistant";
 import type {Interpretation} from "./guide-semantics";
-import {positions,supportedRelation} from "./guide-language";
+import {supportedRelation} from "./guide-language";
+import {completeRank,normalizeRanks,positions,rankNumber} from "./display-position";
 import {matchesAttribute} from "./guide-selection";
-import {allChoices,colours,rankNumber} from "./shopping-intent";
+import {allChoices,colours} from "./shopping-intent";
 
 export const referenceTrace=z.strictObject({
   mention:z.enum(["absent","sku","name","ordinal","relative","attribute","unknown","unquoted"]),
@@ -14,19 +15,19 @@ export const referenceTrace=z.strictObject({
 });
 type Trace=z.infer<typeof referenceTrace>;
 type Resolution={trace:Trace;sku?:string;other?:string;family?:string};
-const tokenize=(s:string)=>s.toLowerCase().replace(/\brunner[- ]up\b/g,"second")
-  .replace(/\b(\d+)(?:st|nd|rd|th)\b|#(\d+)/g,(_,n,k)=>"number "+(n??k)).split(/[^a-z0-9]+/).filter(Boolean);
+const tokenize=(s:string)=>normalizeRanks(s).split(/[^a-z0-9]+/).filter(Boolean);
 const contains=(text:string,value:string)=>(" "+text.replace(/[^a-z0-9]+/g," ")+" ")
   .includes(" "+value.toLowerCase().replace(/[^a-z0-9]+/g," ").trim()+" ");
 const named=(t:Recommendation,s:string)=>t.name?.toLowerCase()===s || t.name?.toLowerCase().startsWith(s+" ");
 const attributes=[...colours,"wireless","wired","bluetooth"];
 
-// Only a complete rank description may restate a shopper's explicit ordinal.
-// A rank embedded in an unknown name, condition or competing phrase isn't enough.
-function restatesRank(words:string[],rank:number) {
-  const phrase=words.join(" ");
-  return /^(?:the )?(?:first|second|third|fourth|fifth|(?:number|result|option|item) (?:[1-5]|one|two|three|four|five))(?: one| result| option| item| product)?$/.test(phrase)
-    && positions(words)[0]===rank;
+// Supplementary labels cannot supply a target. Only a verified rank can
+// make a generic selection noun irrelevant or corroborate a redundant SKU.
+function corroboratesRank(literal:string,rank:number,card:Recommendation) {
+  if (literal===card.sku.toLowerCase()) return true;
+  const descriptor=/^(?:(my|the) )?(choice|selection|pick|preference)$/;
+  if (descriptor.test(literal)) return true;
+  return completeRank(literal.replace(/ (choice|selection|pick|preference)$/,""))===rank;
 }
 
 // A fact question can still describe a pair. Only change the read path when
@@ -130,6 +131,9 @@ export function resolveReference(c:Context,m:Interpretation,text:string):Resolut
       outcome:reason==="snapshot"?"stale":reason==="literal"?"lookup":family?"family":sku?"resolved":"clarify"}};
   }
   if (c.unresolved || m.unresolved || m.changes.length || m.intent==="ambiguous") return result("unresolved");
+  // Purchase interest needs clarification if the interpreter only supplied a selection.
+  if (["select","interest","correct_selection"].includes(m.intent) &&
+      /\b(?:take|add|buy|purchase|order)\b/.test(narrative)) return result("unsupported");
   if (rows.length!==c.refs.length || rows.some((r,i)=>r.sku!==c.refs[i])) return result("snapshot");
   if (/\b(no|not|never|except|unless|or|instead of|neither|don't|don’t|avoid)\b/i.test(text)) return result("negated");
   if (!action && m.quantity!==null) return result("quantity");
@@ -142,7 +146,7 @@ export function resolveReference(c:Context,m:Interpretation,text:string):Resolut
   const ranked=ranks.length===1 && ["select","interest","inspect","question","correct_selection"].includes(m.intent)
     ?rows[ranks[0]-1]:undefined;
   if (mention==="unquoted") {
-    if (!ranked || !(restatesRank(literalWords,ranks[0]) || literal===ranked.sku.toLowerCase()))
+    if (!ranked || !corroboratesRank(literal,ranks[0],ranked))
       return result("unsupported");
     normalized=true;
   }

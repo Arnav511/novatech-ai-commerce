@@ -40,7 +40,8 @@ export const close=()=>pool.end();
 // turn, authorization and receipt operations go through the ordinary services.
 export type Measured=ReturnType<typeof score> & {assessment:ReturnType<typeof assess>;probe:Probe;requestBytes:number[]};
 export async function withShopper<T>(run:(step:(e:Expected)=>Promise<Measured>,
-  say:(message:string)=>Promise<Observation & {decision?:Decision}>)=>Promise<T>,
+  say:(message:string)=>Promise<Observation & {decision?:Decision}>,
+  ageSnapshot:(field:"price"|"stock"|"revision"|"expiry")=>Promise<void>)=>Promise<T>,
   interpretPacket:(input:Packet)=>unknown=simulatePacket) {
   await pool.query("truncate pg_temp.bucket,pg_temp.usage,pg_temp.hold,pg_temp.provider_campaign");
   const {rows:[row]}=await pool.query("insert into pg_temp.provider_campaign default values returning ledger_id");
@@ -184,7 +185,16 @@ export async function withShopper<T>(run:(step:(e:Expected)=>Promise<Measured>,
     return await run(async e=>{
       const o=await observe(e);
       return {...score(e,o,"v5"),assessment:assess(e,o,o.probe),probe:o.probe,requestBytes:o.bytes};
-    },message=>observe({event:"say",message}));
+    },message=>observe({event:"say",message}),async field=>{
+      // Simulate older displayed terms on this fixture's latest turn only.
+      // Never change the shared release catalog.
+      if (!parent) throw Error("Missing display");
+      const path=field==="expiry"?["resultsUntil"]:["terms","0",field];
+      const value={price:"0.01",stock:0,revision:"0",expiry:1}[field];
+      const changed=await pool.query("update turn set context=jsonb_set(context,$1::text[],$2::jsonb,false) where id=$3",
+        [path,JSON.stringify(value),parent]);
+      if (changed.rowCount!==1) throw Error("Missing fixture turn");
+    });
   } finally {
     for (const digest of guests) await pool.query("delete from guest where token_digest=$1",[digest]);
     for (const id of invites) await pool.query("delete from invite where id=$1",[id]);

@@ -1,12 +1,10 @@
 import {z} from "zod";
 import {invalid,type Context,type Recommendation} from "./assistant";
+import {counts,ordinals,rankNumber} from "./display-position";
 
 // Only the latest bounded shopping fragment goes to the extractor. Product
 // names become result positions. Never forward arbitrary text or identifiers.
-const ordinals=["first","second","third","fourth","fifth"];
 export const colours=["black","blue","white","red"] as const;
-const counts=["zero","one","two","three","four","five","six","seven","eight","nine","ten",
-  "eleven","twelve","thirteen","fourteen","fifteen","sixteen","seventeen","eighteen","nineteen","twenty"];
 export const shoppingWords=new Set([...counts,...ordinals,...colours,...(
   "i me my we would could can you please like want need take prefer add put place pop include get review "+
   "cart basket in into to for a an the of on and this that these those it them one ones option options "+
@@ -59,12 +57,6 @@ export function shoppingFrame(message:string,context:Context):Frame|undefined {
   const position=focused?terms.findIndex(t=>t.product===focused.product)+1:0;
   return {words,results:terms.map((t,i)=>({position:i+1,colour:t.option??null})),
     pending:context.draft?{position:position||null,quantity:context.draft.quantity}:null};
-}
-
-export function rankNumber(before:string,word:string) {
-  if (!/^(?:number|option|result|item)$/.test(before)) return;
-  if (/^\d+$/.test(word)) return Number(word);
-  if (counts.includes(word)) return counts.indexOf(word);
 }
 
 // Corroborate explicit values independently. In “the blue one”, one is

@@ -3,7 +3,7 @@ import {emptySearch,type Context,type Recommendation} from "@/domain/assistant";
 import type {Interpretation} from "@/domain/guide-semantics";
 import {diagnostic,diagnosticApproval,evidenceSchema} from "@/domain/guide-diagnostic";
 import {comparisonRequest,resolveReference} from "@/domain/guide-reference";
-import {inspectReference} from "@/domain/guide-selection";
+import {inspectReference,readOnlySelection} from "@/domain/guide-selection";
 import {empty,examples} from "../conversations/diagnostics";
 import {plan} from "../conversations/pilot";
 import {assessMeaning} from "../conversations/pilot-assessment";
@@ -17,6 +17,45 @@ const ctx:Context={search:emptySearch,terms:cards,refs:cards.map(t=>t.sku),focus
   previous:"KB-FULL",inspected:"KB-BLUE"};
 const pick={...empty,intent:"select" as const};
 const resolve=(text:string,slots:Partial<Interpretation>,context=ctx)=>resolveReference(context,{...pick,...slots},text);
+
+test("A1 A2 complete choices use only the requested visible position",()=>{
+  for (const terms of [cards.slice(0,2),[...cards].reverse(),cards]) {
+    const c={...ctx,terms,refs:terms.map(t=>t.sku),resultsUntil:Date.now()+60000};
+    for (const phrase of ["I choose the second one.","My choice is the runner-up.","I prefer option two.",
+      "My pick is the runner up!", "Actually, #2.", "I LIKE result number two!!", "The 2nd is my choice."])
+      expect(readOnlySelection(phrase,c),phrase).toBe(terms[1].sku);
+    expect(readOnlySelection("The first one is my choice.",c)).toBe(terms[0].sku);
+    expect(readOnlySelection("Actually, the first one.",c)).toBe(terms[0].sku);
+    for (const bad of [{...c,unresolved:true},{...c,terms:terms.slice(1)},{...c,refs:[]},
+      {...c,resultsUntil:undefined},{...c,resultsUntil:1}])
+      expect(readOnlySelection("I prefer option two.",bad)).toBeNull();
+    expect(readOnlySelection("I choose option 5.",c)).toBeNull();
+  }
+});
+
+test("A1 A3 only whole affirmative read-only choices take the selection path",()=>{
+  for (const phrase of ["Not the second one.","The second one unless it is wired.","The second or third one.",
+    "The second one but in black.","Is the second one wireless?","Show something cheaper than the second one.",
+    "Add two of the second one.","I'll take the second one.","Compare the first and second.",
+    "KB-SIGNAL and KB-FULL","I prefer the second KB-FULL","Actually, two please","2","Number",
+    "If possible, option 2","I prefer two of the second","The first one?","The first one. Buy it.",
+    "First, under 2000","I prefer option 2 and option 3","The runner-up looks good to me.","I prefer the 2st one."])
+    expect(readOnlySelection(phrase,ctx),phrase).toBeUndefined();
+});
+
+test("A2 reconcile neutral labels only with independently grounded ranks",()=>{
+  const phrase="The second sounds promising.";
+  for (const mention of ["second choice","my selection","the preference",null])
+    expect(resolve(phrase,{mention}).sku).toBe("KB-BLUE");
+  for (const mention of ["first choice","my selection KB-FULL","the third","not my selection",
+    "KB-INVENTED","the prior choice","white option","other product","first and second"])
+    expect(resolve(phrase,{mention,position:2}).sku).toBeUndefined();
+  expect(resolve("That sounds promising.",{mention:"my selection",position:2}).sku).toBeUndefined();
+  expect(resolve(phrase,{mention:"my selection",position:1}).sku).toBeUndefined();
+  expect(resolve(phrase,{mention:"my selection",intent:"add",quantity:2}).sku).toBeUndefined();
+  expect(resolve(phrase,{mention:"my selection",unresolved:true}).sku).toBeUndefined();
+  expect(resolve("I'll take the second one.",{position:2}).trace.outcome).toBe("clarify");
+});
 
 test("A1 A2 equivalent read-only ranks survive inspection and incidental history annotations",()=>{
   for (const terms of [cards.slice(0,2),[...cards].reverse()]) {

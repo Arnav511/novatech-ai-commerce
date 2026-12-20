@@ -33,6 +33,12 @@ test("A1–A4 Q2 Q5 restricted public phase in isolated contexts",async({browser
         return fault==="accounting" && m.undispatched?{...m,cost:m.cost+1}:m;
       },record(i,j,log,status) {
         failures.note(status);
+        if (phase==="A" && i===0 && j===2 && status==="passed") {
+          expect(log.usage).toEqual({attempts:0,gen:0,undispatched:0,cost:0});
+          expect(log.raw).toBe("untested");
+          expect(log.effective).toBe("untested");
+          expect(log.evidence).toBeUndefined();
+        }
         failures.note(log.secondary);
         if (status!=="passed") console.info(i,j,status,log.stage,log.http,log.usage);
         if (log.http) statuses.push(log.http);
@@ -74,7 +80,8 @@ test("A1–A4 Q2 Q5 restricted public phase in isolated contexts",async({browser
       return;
     }
     expect(results).toEqual(rows.map(row=>row.map(()=>"passed")));
-    expect(final.generations).toBe({A:7,B:9,C:3}[phase]);
+    if (phase==="A") expect(generations).toEqual([1,1,0,1,1,2,0]);
+    expect(final.generations).toBe({A:6,B:9,C:3}[phase]);
     expect(final.attempts).toBe(final.generations+(fault==="once"?1:0));
     expect(generations.filter((_,i)=>!rows.flat()[i].message).every(n=>n===0)).toBe(true);
   } finally {control("stop");}

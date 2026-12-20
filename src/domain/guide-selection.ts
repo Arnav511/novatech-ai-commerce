@@ -1,9 +1,8 @@
 import type {Context,Recommendation} from "./assistant";
+import {completeRank} from "./display-position";
 
 // Only visible results have positions. Unshown sibling SKUs never take a
 // place in the list, even when their price or colour would match.
-const ordinals=["first","second","third","fourth","fifth","sixth","seventh","eighth","ninth","tenth"];
-const numbers=["one","two","three","four","five","six","seven","eight","nine","ten"];
 const interest=/^(?:i (?:like|prefer|choose|pick|am interested in)|i'm interested in|select|choose|pick|go with|let's go with) /;
 const inspect=/^(?:show(?: me)?|inspect|tell me (?:more )?about|what about|how about|what is the price of|how much is) /;
 const attribute=/^(?:wireless|wired|bluetooth|black|blue|white|red|cheaper|cheapest|less expensive|least expensive)$/;
@@ -12,6 +11,24 @@ const productQuestion=/^(?:how much (?:does it cost|is (?:it|this|that))|what(?:
 
 function unique(items:Recommendation[]) {
   return items.length===1?items[0].sku:null;
+}
+
+// A1–A3. A complete choice may move focus, never fill a purchasing slot.
+// undefined delegates other intents. null keeps invalid positions local.
+export function readOnlySelection(message:string,context:Context) {
+  const text=message.trim().toLowerCase().replace(/[.!]+$/,"").replace(/\s+/g," ");
+  const corrected=text.replace(/^actually,? /,"");
+  const subject=interest.test(corrected)?corrected.replace(interest,""):
+    corrected.replace(/^my (?:choice|pick|preference) is | is my (?:choice|pick|preference)$/,"");
+  // A bare rank answering an open target question belongs to the existing draft path.
+  if (context.draft && subject===text) return;
+  const rank=completeRank(subject);
+  if (rank===undefined) return;
+  const rows=context.terms;
+  if (context.unresolved || !context.resultsUntil || context.resultsUntil<=Date.now() ||
+      !rows || rows.length!==context.refs.length || new Set(context.refs).size!==rows.length ||
+      rows.some((r,i)=>r.sku!==context.refs[i])) return null;
+  return rows[rank-1]?.sku??null;
 }
 
 export function matchesAttribute(t:Recommendation,word:string) {
@@ -50,11 +67,8 @@ export function inspectReference(message:string,context:Context):string|null|und
     if (partial.length) return unique(partial);
   }
 
-  let index=ordinals.indexOf(key);
-  const numbered=/^(?:number |result |option |#)(?:number )?(\d+|one|two|three|four|five|six|seven|eight|nine|ten)$/.exec(key);
-  if (numbered) index=/^\d+$/.test(numbered[1])?Number(numbered[1])-1:numbers.indexOf(numbered[1]);
-  if (key==="last") index=terms.length-1;
-  if (index>=0 || numbered || key==="last") return terms[index]?.sku??null;
+  const rank=key==="last"?terms.length:completeRank(label);
+  if (rank!==undefined) return terms[rank-1]?.sku??null;
 
   const noun=/^(?:(.+) )?(keyboard|mouse|headphones)$/.exec(label);
   const explicit=subject!==label || subject!==text || key!==label;

@@ -11,7 +11,7 @@ import {intent,packet,proposedCount,type Interpretation} from "@/domain/guide-se
 import {comparisonRequest,resolveReference} from "@/domain/guide-reference";
 import {reviewSearch} from "@/domain/requirement-fidelity";
 import {diagnostic,type Evidence as DiagnosticEvidence} from "@/domain/guide-diagnostic";
-import {isReadOnlyReference,pointsAtChoice} from "@/domain/guide-selection";
+import {isReadOnlyReference,pointsAtChoice,readOnlySelection} from "@/domain/guide-selection";
 import {allChoices,askForMissing,cancels,inspectReference,resolveFragment,selectedQuantity,shoppingFrame,type Frame} from "@/domain/shopping-intent";
 import {categories,interpret} from "@/domain/guide-intent";
 import type {Database} from "@/server/db/connection";
@@ -386,6 +386,8 @@ async function processTurn(db:Database,auth:Auth,key:string,request:TurnBody,pro
         focusReply(db,auth,row,prior,sku,paid,field,undefined,family,text,other);
       const cancel=()=>conversation(db,auth,row,body,prior,admission.revision,provider,deadline);
       if (cancels(text)) return await cancel();
+      const selection=readOnlySelection(text,prior);
+      if (selection!==undefined) return await focus(selection);
       const variant=variantChoice(text,prior);
       if (variant!==undefined)
         return await (variant && prior.draft?draft(variant,prior.draft.quantity):focus(variant));

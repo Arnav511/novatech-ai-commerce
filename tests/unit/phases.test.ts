@@ -70,6 +70,15 @@ test("Q5 cumulative headroom, held, unresolved, funded, day, lane and activation
   expect(()=>delta(m,{...m,attempts:1},false)).toThrow();
 });
 
+test("Q5 a local selection reconciles with no counts, reservations, dispatches or cost",()=>{
+  const before={cost:19800,attempts:1,generations:1,undispatched:0,unresolved:0};
+  const usage=delta(before,before,true);
+  expect(usage).toEqual({cost:0,gen:0,attempts:0,undispatched:0});
+  const events=["admission","interpret","catalog","persist","result"].map(stage=>({stage,elapsed:20}));
+  expect(reconcileTrace({version:"operations-v2",events},usage)).toMatchObject({counts:0,valid:0,dispatches:0});
+  expect(()=>reconcileTrace({version:"operations-v2",events:[{stage:"count",elapsed:1},...events]},usage)).toThrow();
+});
+
 test("Q5 incident preserves the primary failure when zero generation cost still advances reservations",()=>{
   const a={cost:10790190,attempts:158,generations:157,undispatched:0,unresolved:0};
   const b={...a,cost:10944000,attempts:159,generations:158};

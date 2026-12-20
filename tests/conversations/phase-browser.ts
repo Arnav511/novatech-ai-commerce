@@ -354,6 +354,12 @@ export async function runPhase(browser:Browser,o:Options) {
     check(match(await read(p),e),"cart.integrity");
     log.cart="passed";
     if (answer) await assess(p,e,answer,order,log);
+    if (o.mode==="mock" && e.state==="selected" && e.position) {
+      const card=p.locator(".guide-mine").last().locator("..").locator("article h3 a");
+      await card.waitFor({state:"visible"});
+      check(new URL(await card.getAttribute("href")??"",origin).searchParams.get("sku")===order[e.position-1],
+        "reference.identity");
+    }
   }
   try {
     return await sequence(o.phase,o.independent,async(i,j)=>{

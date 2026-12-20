@@ -1,7 +1,9 @@
 import {z} from "zod";
 import {invalid,type Context,type Recommendation} from "./assistant";
 import {interpret} from "./guide-intent";
-import {allChoices,colours,evidence,rankNumber,shoppingWords} from "./shopping-intent";
+import {allChoices,colours,evidence,shoppingWords} from "./shopping-intent";
+import {ordinals,positions} from "./display-position";
+export {positions};
 
 // The provider classifies references, never catalog IDs, answers or authority.
 export const topics={
@@ -27,7 +29,6 @@ export const meaning=z.strictObject({
   field:topic.nullable(),
 });
 export type Meaning=z.infer<typeof meaning>;
-const ordinals=["first","second","third","fourth","fifth"];
 const categories=["keyboard","keyboards","mouse","mice","headset","headphones"];
 const vocabulary=new Set([...shoppingWords,...Object.values(topics).flat(),...categories,...(
   "under below at max maximum minimum above over up within than around roughly about approximately near rs inr "+
@@ -102,14 +103,6 @@ export type LanguageInput=NonNullable<ReturnType<typeof languageInput>>;
 
 // Facts a model may cite must have lexical support. Selection of which supported
 // concept is relevant (e.g. wireless as a question vs a filter) is contextual.
-export function positions(words:string[]) {
-  return words.flatMap((word,i)=>{
-    const n=ordinals.indexOf(word);
-    if (n>=0) return [n+1];
-    const rank=rankNumber(words[i-1],word);
-    return rank===undefined?[]:[rank];
-  });
-}
 const cues={
   previous:["before","previous","earlier","previously","prior","back","original"],
   last:["last"],lowest:["cheaper","cheapest","lowest","less","lower","least"],

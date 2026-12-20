@@ -5,7 +5,7 @@ import {start,close,withShopper} from "./offline";
 import {edit,empty} from "./diagnostics";
 import {phaseFixture} from "./phase-labels";
 import {scripts} from "./phases";
-import {displayed,product,type Criteria} from "./contract";
+import {displayed,expectations,product,type Criteria} from "./contract";
 import {asksQuantity} from "./phase-browser";
 import type {Search} from "@/domain/assistant";
 
@@ -19,6 +19,48 @@ afterAll(async()=>{await close();vi.unstubAllEnvs();});
 // Public controls. Literal mention and source are synthetic, never reconstructed from private text.
 const [a,b]=scripts("A");
 const comparison:Interpretation={...empty,intent:"compare",other:2,field:"dpi"};
+
+test("A1–A4 Q6 a complete choice after comparison never needs interpretation",async()=>{
+  await withShopper(async(_,say)=>{
+    const discovery=await say(a[0].message!);
+    const before=await say(a[1].message!);
+    expect(before.context).toMatchObject({focus:"MS-AIM",refs:["MS-AIM","MS-SWIFT"]});
+    expect(before.reply?.text).toMatch(/Result 1 .*26000.*Result 2 .*16000/);
+    const choice=await say(a[2].message!);
+    expect.soft([choice.counts,choice.generations]).toEqual([0,0]);
+    expect(choice.reply).toMatchObject({kind:"matches",resultPosition:2,products:[{sku:"MS-SWIFT"}]});
+    expect(choice.context).toMatchObject({focus:"MS-SWIFT",previous:"MS-AIM",refs:discovery.context!.refs,
+      search:discovery.context!.search});
+    const cap=await say(a[3].message!);
+    expect(cap.reply).toMatchObject({kind:"noMatch",products:[]});
+    expect(cap.context).toMatchObject({refs:[],search:{...discovery.context!.search,max:"1000.00",maxInclusive:true}});
+    expect(cap.context?.focus).toBeUndefined();
+    expect([discovery,before,choice,cap].map(t=>[t.counts,t.generations])).toEqual([[1,1],[1,1],[0,0],[1,1]]);
+    for (const turn of [discovery,before,choice,cap]) {
+      expect(turn.cart.revision).toBe("0");
+      expect(turn.receipts).toBe(0);
+      expect(turn.grant).toBeUndefined();
+    }
+  },p=>{
+    const label=phaseFixture(p.message);
+    // Deliberately noisy synthetic fallback if this turn is wrongly dispatched.
+    return label?.intent==="select"?{...label,mention:"second choice"}:label;
+  });
+});
+test("A3 A4 Q5 an exact item, explicit review and cancellation have separate costs and no write",async()=>{
+  await withShopper(async step=>{
+    const events=expectations({id:"C01",persona:"student",objective:"Review then decline",difficulty:"context",steps:b});
+    const usage=[];
+    for (const event of events) {
+      const result=await step(event);
+      expect(result.failed).toEqual([]);
+      expect(result.actual.revision).toBe("0");
+      usage.push([result.actual.counts,result.actual.generations]);
+    }
+    expect(usage).toEqual([[1,1],[2,2],[0,0]]);
+  },p=>phaseFixture(p.message));
+});
+
 test("Q6 quantity oracle requires verified state and an identifiable, visible question",()=>{
   const valid={kind:"clarify" as const,missingQuantity:{sku:"KB-BLUE",name:"Orbit 75",option:"blue"}};
   for (const question of ["How many blue Orbit 75 keyboards would you like?",
@@ -115,6 +157,8 @@ test.each<Partial<Interpretation>>([
   {position:null,mention:"second one"},
   {position:2,relation:"previous"},
   {position:2,relation:"previous",mention:"option 2"},
+  {position:2,mention:"my selection"},
+  {position:null,mention:"second choice"},
 ])("A1–A4 Q6 change focus after comparison then tighten the budget %#",async slots=>{
   let label:Label=mouseSearch.model;
   await withShopper(async(_,say)=>{
@@ -148,6 +192,70 @@ test.each<Partial<Interpretation>>([
 });
 const exact:Task={text:"Please put KB-BLUE in my basket.",model:{intent:"add",mention:"KB-BLUE",
   changes:[edit("category","keyboard","KB-BLUE")]},kind:"clarify",question:"KB-BLUE",recovered:true};
+
+test.each(["price","stock","revision","expiry"] as const)("A2 Q5 local selection rejects stale %s",async field=>{
+  await withShopper(async(_,say,ageSnapshot)=>{
+    const display=await say(mouseSearch.text);
+    expect(display.context?.refs).toEqual(["MS-SWIFT","MS-AIM"]);
+    await ageSnapshot(field);
+    const choice=await say("I prefer the first one.");
+    expect(choice.reply).toMatchObject({kind:"clarify",products:[]});
+    if (field!=="expiry") expect(choice.reply?.text).toContain("results have changed");
+    expect(choice.context?.focus).toBeUndefined();
+    expect(choice.grant).toBeUndefined();
+    expect([choice.counts,choice.generations,choice.receipts,choice.cart.revision]).toEqual([0,0,0,"0"]);
+  },()=>({...empty,...mouseSearch.model}));
+});
+
+test("A1 A3 purchase interest misclassified as selection requires clarification",async()=>{
+  await withShopper(async(_,say)=>{
+    await say(mouseSearch.text);
+    const turn=await say("I'll take the second one.");
+    expect(turn.tools).toContain("meaning");
+    expect(turn.reply?.kind).toBe("clarify");
+    expect(turn.context?.focus).toBeUndefined();
+    expect(turn.grant).toBeUndefined();
+    expect(turn.cart.revision).toBe("0");
+  },p=>p.message===mouseSearch.text?{...empty,...mouseSearch.model}:{...empty,intent:"select",position:2});
+});
+
+test("A1 A3 an unresolved edit suspends subsequent display choices",async()=>{
+  await withShopper(async(_,say)=>{
+    await say(mouseSearch.text);
+    const edit=await say("Actually, wired only and wireless only.");
+    expect(edit.context?.unresolved).toBe(true);
+    const choice=await say("My pick is number two.");
+    expect(choice.reply?.kind).toBe("clarify");
+    expect(choice.context).toMatchObject({unresolved:true,refs:[]});
+    expect(choice.context?.focus).toBeUndefined();
+    expect(choice.grant).toBeUndefined();
+    expect([choice.counts,choice.generations,choice.receipts,choice.cart.revision]).toEqual([0,0,0,"0"]);
+  },p=>p.message===mouseSearch.text?{...empty,...mouseSearch.model}:{...empty,intent:"ambiguous",unresolved:true});
+});
+
+test("A1 A3 local corrections after inspection abandon an add draft without review",async()=>{
+  await withShopper(async(_,say)=>{
+    const initial=await say(mouseSearch.text);
+    expect(initial.context?.refs).toEqual(["MS-SWIFT","MS-AIM"]);
+    const inspected=await say("Inspect the first one.");
+    expect(inspected.context?.inspected).toBe("MS-SWIFT");
+    for (const [message,sku] of [["My pick is option 2.","MS-AIM"],["Actually, the FIRST one!","MS-SWIFT"],
+      ["The runner up is my preference.","MS-AIM"],["I choose #1.","MS-SWIFT"]]) {
+      const choice=await say(message);
+      expect(choice.reply?.products.map(p=>p.sku)).toEqual([sku]);
+      expect(choice.context?.focus).toBe(sku);
+      expect([choice.counts,choice.generations,choice.receipts]).toEqual([0,0,0]);
+    }
+    const draft=await say("Add the first one");
+    expect(draft.context?.draft).toMatchObject({target:"MS-SWIFT",quantity:null});
+    const choice=await say("The second one is my choice.");
+    expect(choice.context?.focus).toBe("MS-AIM");
+    expect(choice.context?.draft).toBeUndefined();
+    expect(choice.grant).toBeUndefined();
+    expect(choice.reply?.proposal).toBeUndefined();
+    expect([choice.counts,choice.generations,choice.receipts,choice.cart.revision]).toEqual([0,0,0,"0"]);
+  },p=>p.message===mouseSearch.text?{...empty,...mouseSearch.model}:empty);
+});
 const office:Task={text:"Can you shortlist mice for office work below 2500?",
   model:{intent:"discover",changes:[edit("category","mouse","mice"),edit("purpose","office","office"),
     edit("max","2500","below 2500","lt")]},kind:"matches",list:{category:"mice",purpose:"office",under:2500}};
