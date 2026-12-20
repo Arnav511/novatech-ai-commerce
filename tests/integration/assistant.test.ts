@@ -443,15 +443,17 @@ test.each(["changed","expired","retired"])("A2 Q5 comparisons reject %s targets 
   } finally {await publish(db,six);}
 });
 
-test.each(["changed","expired"])("A2 Q5 semantic ordinal rejects a %s snapshot",async mode=>{
+test.each(["changed","expired","price","stock"])("A2 Q5 semantic ordinal rejects a %s snapshot",async mode=>{
   const auth=await join();
   const list=await send(auth,"blue keyboards");
   expect(list.products[0].sku).toBe("KB-BLUE");
   const mock:Provider=async()=>({usage:{input:350,output:50,total:400},output:{
-    intent:"select",position:1,mention:"first",relation:"current",quantity:null,attribute:null,
+    intent:"select",position:1,mention:["price","stock"].includes(mode)?"option one":"first",relation:"current",quantity:null,attribute:null,
     amount:null,field:null,other:null,changes:[],unresolved:false}});
   try {
     if (mode==="expired") await pool.query("update turn set context=jsonb_set(context,'{resultsUntil}','1') where id=$1",[list.turnId]);
+    else if (mode==="price") await pool.query("update variant set price_paise=price_paise+100 where sku='KB-BLUE'");
+    else if (mode==="stock") await pool.query("update variant set stock=0 where sku='KB-BLUE'");
     else await pool.query("update variant set revision=revision+1 where sku='KB-BLUE'");
     let outcome:string|undefined;
     const reply=await guideTurn(db,auth,randomUUID(),{message:"The first feels ideal.",priorTurnId:list.turnId},

@@ -27,7 +27,7 @@ export function payload({intent,evidence,callId,frame,language,semantic}:Input,m
       "Interpret only. No answers/tools/authority. Unused=null. Vague/conflicting: unresolved.",
       "Extract ALL needs: category keyboard/mouse/headphones, purpose eq intended use, INR, typed features. Verbatim source. Under/below/less than=max lt, up to/at most/no more than=max lte.",
       "Inherit constraints. Refine adds, correct_requirements replaces, drop withdrawals, exclude negatives. Respect scope, required vs preferred. Else changes=[]. Totals read_cart.",
-      "Field=requested fact. Compare both displayed ranks (1-based) in request order: position then other. Attribute identifies item. Amount only near.",
+      "Field=requested fact. Ordinal alone: position (1-based), mention/relation null. Compare in request order: position then other. Attribute identifies item. Amount only near.",
       "Mention=literal name/SKU only, never infer category/colour edits from SKU. Quantity only explicit add/count. No quoted/conditional/negative/multiple adds.",
     ].join(" "),
     input:[{role:"user" as const,content:JSON.stringify(semantic)}],tools:[],tool_choice:"none" as const,

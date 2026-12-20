@@ -23,6 +23,10 @@ globalThis.guideFixture=async (url,init)=>{
   const phase=call?.message && /^[ABC]$/.test(process.env.PW_GUIDE_HTTP??"") ?
     loadFixture("../conversations/phase-labels.ts",import.meta.url).phaseFixture(call.message):undefined;
   // Public synthetic variations. Keep exact phase labels unchanged as the oracle.
+  if (phase?.intent==="select" && phase.position && process.env.PW_PHASE_FAULT==="ordinal") {
+    phase.mention="option "+phase.position;
+    phase.relation="previous";
+  }
   if (phase && ["semantic","conflict"].includes(process.env.PW_PHASE_FAULT)) {
     const conflict=process.env.PW_PHASE_FAULT==="conflict";
     if (phase.intent==="compare") phase.position=conflict?3:null;

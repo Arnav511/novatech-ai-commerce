@@ -35,6 +35,11 @@ export function inspectReference(message:string,context:Context):string|null|und
   if (demonstrative.test(subject)) return focus?.sku??unique(terms);
   const label=subject.replace(/^(?:the|this|that) /,"");
   const key=label.replace(/ (?:one|option|result|item|product)$/,"");
+  if (key==="other" && !context.draft && !context.unresolved) {
+    const current=context.focus??context.inspected;
+    return terms.length===2 && terms.some(t=>t.sku===current)
+      ?unique(terms.filter(t=>t.sku!==current)):null;
+  }
   const named=terms.filter(t=>t.name && [t.name,t.option+" "+t.name,t.name+" "+t.option].some(n=>n.toLowerCase()===key));
   if (named.length) return unique(named);
   // Only a complete name token/prefix at a selection boundary. "Find ..." and

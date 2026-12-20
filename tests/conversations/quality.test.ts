@@ -107,6 +107,45 @@ const mice:Criteria={category:"mice",purpose:"gaming",maxWeight:65};
 const mouseSearch:Task={text:"I'd love a gaming mouse under 65 g, any suggestions?",
   model:{intent:"discover",changes:[edit("category","mouse","mouse"),edit("purpose","gaming","gaming"),
     edit("weight","65","under 65 g","lt")]},kind:"matches",list:mice};
+
+// Synthetic paraphrases, independent of the phase labels. These mice appear
+// in price order without a colour preference. A comparison is not a new list.
+test.each<Partial<Interpretation>>([
+  {position:2},
+  {position:null,mention:"second one"},
+  {position:2,relation:"previous"},
+  {position:2,relation:"previous",mention:"option 2"},
+])("A1–A4 Q6 change focus after comparison then tighten the budget %#",async slots=>{
+  let label:Label=mouseSearch.model;
+  await withShopper(async(_,say)=>{
+    const discovery=await say(mouseSearch.text);
+    const refs=["MS-SWIFT","MS-AIM"];
+    expect(discovery.context?.refs).toEqual(refs);
+    label={intent:"compare",position:1,other:2,field:"weight"};
+    const comparison=await say("Compare the first and second options by weight.");
+    expect(comparison.context).toMatchObject({refs,focus:refs[0],inspected:refs[0]});
+    expect(comparison.reply?.text).toMatch(/Result 1 .*Weight.*Result 2 .*Weight/i);
+    label={intent:"interest",...slots};
+    const pick=await say("The runner-up looks good to me.");
+    expect(pick.tools).toContain("meaning");
+    expect(pick.reply?.kind).toBe("matches");
+    expect(pick.reply?.products.map(p=>p.sku)).toEqual(["MS-AIM"]);
+    expect(pick.reply?.text).toContain("Result 2");
+    expect(pick.context).toMatchObject({refs,focus:"MS-AIM",previous:"MS-SWIFT",search:discovery.context!.search});
+    label={intent:"correct_requirements",changes:[edit("max","1000","at most 1000","lte")]};
+    const reduced=await say("Actually, spend at most 1000 rupees.");
+    expect(reduced.reply?.kind).toBe("noMatch");
+    expect(reduced.reply?.products).toEqual([]);
+    expect(reduced.context).toMatchObject({refs:[],search:{...discovery.context!.search,max:"1000.00",maxInclusive:true}});
+    expect(reduced.context?.focus).toBeUndefined();
+    for (const turn of [discovery,comparison,pick,reduced]) {
+      expect(turn.cart.revision).toBe("0");
+      expect(turn.grant).toBeUndefined();
+      expect(turn.context?.draft).toBeUndefined();
+      expect(turn.receipts).toBeFalsy();
+    }
+  },()=>({...empty,...label}));
+});
 const exact:Task={text:"Please put KB-BLUE in my basket.",model:{intent:"add",mention:"KB-BLUE",
   changes:[edit("category","keyboard","KB-BLUE")]},kind:"clarify",question:"KB-BLUE",recovered:true};
 const office:Task={text:"Can you shortlist mice for office work below 2500?",
@@ -115,6 +154,34 @@ const office:Task={text:"Can you shortlist mice for office work below 2500?",
 const study:Task={text:"I'm new to this, what headphones are good for study up to 4000?",
   model:{intent:"discover",changes:[edit("category","headphones","headphones"),edit("purpose","study","study"),
     edit("max","4000","up to 4000","lte")]},kind:"matches",list:{category:"headphones",purpose:"study",max:4000}};
+test("A1 A2 comparison, earlier focus and new category use the right display",async()=>{
+  let label:Label={};
+  await withShopper(async(_,say)=>{
+    const ask=async(text:string,model:Label)=>{
+      label=model;
+      const turn=await say(text);
+      expect(turn.cart.revision).toBe("0");
+      expect(turn.grant).toBeUndefined();
+      expect(turn.reply?.kind).toBe("matches");
+      return turn;
+    };
+    const list=await ask(office.text,office.model);
+    const comparison=await ask("Compare the fourth and second on price.",
+      {intent:"compare",position:2,other:4,field:"price"});
+    expect(comparison.reply?.text).toMatch(/Result 4 .*Result 2 /);
+    expect(comparison.context?.focus).toBe("MS-FLOAT");
+    const selected=await ask("The second sounds right.",{intent:"select",mention:"number two"});
+    expect(selected.context).toMatchObject({refs:list.context!.refs,focus:"MS-DESK",previous:"MS-FLOAT"});
+    const earlier=await ask("What about the one we looked at earlier?",{intent:"inspect",relation:"previous"});
+    expect(earlier.reply?.products[0].sku).toBe("MS-FLOAT");
+    const changed=await ask(study.text,study.model);
+    expect(changed.context?.previous).toBeUndefined();
+    const newChoice=await ask("Actually, I prefer the first one.",{intent:"correct_selection",position:1});
+    expect(newChoice.context).toMatchObject({focus:"HP-CAMPUS",refs:changed.context!.refs});
+    expect(newChoice.reply?.products.map(v=>v.sku)).toEqual(["HP-CAMPUS"]);
+  },()=>({...empty,...label}));
+});
+
 const journeys:[string,Task[]][]=[
   ["novice",[study,{text:"Will I need to charge the first option?",model:{intent:"question",position:1,field:"battery"},
     kind:"matches",focus:"HP-CAMPUS",fact:/charging doesn.t apply/i}]],

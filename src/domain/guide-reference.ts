@@ -21,6 +21,14 @@ const contains=(text:string,value:string)=>(" "+text.replace(/[^a-z0-9]+/g," ")+
 const named=(t:Recommendation,s:string)=>t.name?.toLowerCase()===s || t.name?.toLowerCase().startsWith(s+" ");
 const attributes=[...colours,"wireless","wired","bluetooth"];
 
+// Only a complete rank description may restate a shopper's explicit ordinal.
+// A rank embedded in an unknown name, condition or competing phrase isn't enough.
+function restatesRank(words:string[],rank:number) {
+  const phrase=words.join(" ");
+  return /^(?:the )?(?:first|second|third|fourth|fifth|(?:number|result|option|item) (?:[1-5]|one|two|three|four|five))(?: one| result| option| item| product)?$/.test(phrase)
+    && positions(words)[0]===rank;
+}
+
 // A fact question can still describe a pair. Only change the read path when
 // the shopper supplies a comparative cue. Preserve the original diagnostic.
 export function comparisonRequest(m:Interpretation,text:string):Interpretation {
@@ -128,9 +136,16 @@ export function resolveReference(c:Context,m:Interpretation,text:string):Resolut
   if (m.amount!==null && m.relation!=="near") return result("amount");
   if (m.other && m.intent!=="compare") return result("secondary");
   if (m.intent==="question" && !m.field) return result("missing");
-  if (mention==="unquoted") return result("unsupported");
-
   const ranks=[...new Set(positions(words))];
+  // A1–A2. Derive the target from the shopper alone. Neither a model SKU
+  // nor a rank annotation can introduce a new target or affect an action.
+  const ranked=ranks.length===1 && ["select","interest","inspect","question","correct_selection"].includes(m.intent)
+    ?rows[ranks[0]-1]:undefined;
+  if (mention==="unquoted") {
+    if (!ranked || !(restatesRank(literalWords,ranks[0]) || literal===ranked.sku.toLowerCase()))
+      return result("unsupported");
+    normalized=true;
+  }
   const names=all.filter(t=>t.name && contains(lower,t.name));
   const codes=all.filter(t=>contains(lower,t.sku));
   if (codesInText.some(s=>s!==literal && !codes.some(t=>t.sku.toLowerCase()===s))) return result("conflict");
@@ -153,7 +168,13 @@ export function resolveReference(c:Context,m:Interpretation,text:string):Resolut
   if (rank!==undefined && (!rank || !rows[rank-1])) return result("range");
   const relation=supportedRelation(words);
   if (relation==="previous" && m.relation==="current") return result("relation");
-  if (m.relation && m.relation!=="current" && m.relation!==relation) return result("relation");
+  if (m.relation && m.relation!=="current" && m.relation!==relation) {
+    // A model-only history label cannot displace an explicit display rank.
+    // A real competing previous target or shopper relation still conflicts.
+    if (!ranked || relation || m.relation!=="previous" || c.previous && c.previous!==ranked.sku)
+      return result("relation");
+    normalized=true;
+  }
   if (m.attribute && !attrWords.includes(m.attribute)) return result("attribute");
   if (m.attribute && queryAttribute(m.attribute)) normalized=true;
   if (mention==="unknown") {

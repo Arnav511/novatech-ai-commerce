@@ -4,6 +4,20 @@
 
 [Requirements](product-requirements.md), [D1–D8](requirements-review.md) and [P1–P6](technical-planning.md#decision-record) govern implementation. Introduce entities only as milestones need them, starting with catalog persistence in M2. Deliberate cart opening and successful modification renew inactivity expiry. Plan an early preview after M3 subject to hosting approval. Visual decisions remain owner-led. The approval record in technical planning supersedes earlier proposal wording.
 
+## M8.2E.7B · Contextual references after comparison · 20 December 2026
+
+A1–A4, G3, Q1–Q2, Q5–Q7 and D4. The owner verified comparison, quantity review and cancellation live on 7adab53. The next selection produced an unexpected clarification and left the tighter budget untested. Keep that result unchanged.
+
+**Diagnosis.** The semantic route accepted a selection. The shopper and interpretation agreed on display rank. The effective check covered search constraints only. An optional mention failed the resolver's literal check before rank intersection. A history annotation also lacked support in the shopper's words. This second gate is a code-path inference, tested separately. The retained classifications cannot establish whether the missing literal was an equivalent description, an inferred identifier or an invention. They also cannot establish why it was produced. No transcript or extra retention is needed.
+
+Comparison preserves the displayed list, focuses its first operand and makes it the inspected item for a factual answer. The browser checks the summary against observed order. Failed resolution went to the ambiguity response before catalog revalidation, so neither snapshot drift nor focus replacement explains the observed rejection. The v6 evaluator correctly rejected the clarification. The clean phase label and earlier literal-only ordinal probes missed this combination.
+
+**Decision.** Use the shopper's rank on the current display as independent evidence on read-only turns. Only a complete equivalent ordinal or the exact SKU of that displayed rank can corroborate a nonliteral model mention. A model-only history annotation may be redundant when there is no competing previous product or explicit shopper relation. Reject disagreement, unknown mentions, unresolved requirements, ties and missing context. Keep the original mention classification and record normalization in the existing trace. For a simple request for the other item, require two visible cards and a unique visible focus. Existing revalidation still checks eligibility and freshness before persisting any selection. A fresh listing replaces the old context.
+
+Clarify the ordinal-only instruction to leave mention and relation empty. No new synonym routing, unconditional position override, extra generation, mutation authority, oracle change or new retained field. This improves recovery within bounded cases. An unverified name or conflicting history can still require clarification. A live benefit remains unverified.
+
+**Candidate.** SHA-256 `3d1e17ced3c8698289f4f35aa4644d1bc5fab01e95f70d751866b37ef912a2d0`. Retain browser-v7, shopping-measurement-v6, public-six-v3, operations-v2, screened-message-v1, nova-catalog-v1 and gpt-5.4-mini-2026-03-17 with reasoning none. After separate owner review and fresh approval, the smallest useful live check would be a new four-message synthetic session covering discovery, comparison, a choice away from focus, and a tighter no-match budget. Verify actual displayed identities and unchanged cart, stop on first failure. A shorter session requires a separately approved harness scope. No prior attempt approval carries over.
+
 ## M8.2E.7 · Contextual shopping and evaluation validity · 19 December 2026
 
 A1–A4, G3, Q1–Q3, Q5–Q7, D4 and D7–D8. Offline changes only. The owner ran the earlier live Phase A on beaf74a. Codex inspected just its eight approved public event, sidecar and outcome files within their retention window. No operation traces, raw response reconstruction from storage, financial queries or other attempts were needed. The following records aggregate conclusions only. Keep the original v5 decisions immutable.

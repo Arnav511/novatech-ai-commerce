@@ -3,6 +3,7 @@ import {emptySearch,type Context,type Recommendation} from "@/domain/assistant";
 import type {Interpretation} from "@/domain/guide-semantics";
 import {diagnostic,diagnosticApproval,evidenceSchema} from "@/domain/guide-diagnostic";
 import {comparisonRequest,resolveReference} from "@/domain/guide-reference";
+import {inspectReference} from "@/domain/guide-selection";
 import {empty,examples} from "../conversations/diagnostics";
 import {plan} from "../conversations/pilot";
 import {assessMeaning} from "../conversations/pilot-assessment";
@@ -16,6 +17,49 @@ const ctx:Context={search:emptySearch,terms:cards,refs:cards.map(t=>t.sku),focus
   previous:"KB-FULL",inspected:"KB-BLUE"};
 const pick={...empty,intent:"select" as const};
 const resolve=(text:string,slots:Partial<Interpretation>,context=ctx)=>resolveReference(context,{...pick,...slots},text);
+
+test("A1 A2 equivalent read-only ranks survive inspection and incidental history annotations",()=>{
+  for (const terms of [cards.slice(0,2),[...cards].reverse()]) {
+    const c={...ctx,refs:terms.map(t=>t.sku),terms,focus:terms[0].sku,inspected:terms[0].sku,previous:undefined};
+    for (const mention of ["2nd","the second result","option two","#2",null]) {
+      for (const position of [2,null]) {
+        const r=resolve("The runner up looks good.",{position,mention,relation:"previous"},c);
+        expect(r.sku).toBe(terms[1].sku);
+        expect(r.trace.normalized).toBe(true);
+      }
+    }
+    expect(resolve("Actually, I prefer the first one.",{intent:"correct_selection",mention:"option 1"},
+      {...c,focus:terms[1].sku}).sku).toBe(terms[0].sku);
+    expect(resolve("My preference is the second.",{mention:terms[1].sku,position:2},c).sku).toBe(terms[1].sku);
+    expect(resolve("My preference is the second.",{mention:terms[0].sku,position:2},c).sku).toBeUndefined();
+    for (const text of ["I prefer the second one.","Let's go with option two."])
+      expect(inspectReference(text,c)).toBe(terms[1].sku);
+  }
+});
+
+test("A2 A3 extra metadata cannot invent ranks, override contradictions or authorize shopping",()=>{
+  for (const mention of ["#1","second or first","second fabricated model","KB-UNKNOWN","blue second","not second"]) {
+    expect(resolve("I prefer the second.",{mention,position:2}).sku).toBeUndefined();
+  }
+  expect(resolve("I like it.",{position:2,mention:"second"}).sku).toBeUndefined();
+  expect(resolve("The runner-up.",{position:2,mention:"second",relation:"previous"}).sku).toBeUndefined();
+  expect(resolve("The runner-up.",{mention:"second",intent:"add",quantity:1}).sku).toBeUndefined();
+  expect(resolve("The runner-up.",{mention:"second"},{...ctx,unresolved:true}).sku).toBeUndefined();
+  expect(resolve("The runner-up.",{mention:"second"},{search:emptySearch,refs:[]}).sku).toBeUndefined();
+  expect(resolve("The runner-up.",{mention:"second",changes:examples[0][1].changes}).sku).toBeUndefined();
+  expect(resolve("The earlier one.",{relation:"previous"}).sku).toBe("KB-FULL");
+  expect(resolve("Does that come in black?",{intent:"question",field:"color",attribute:"black"}).sku).toBe("KB-SIGNAL");
+  const tied=cards.map(t=>({...t,price:"1100.00"}));
+  expect(resolve("Is the cheaper one suitable for gaming?",{intent:"question",field:"unsupported",relation:"lowest"},
+    {...ctx,terms:tied}).sku).toBeUndefined();
+});
+
+test("A2 the other displayed item needs exactly one alternative to a visible focus",()=>{
+  const pair={...ctx,terms:cards.slice(0,2),refs:ctx.refs.slice(0,2),inspected:undefined};
+  expect(inspectReference("Show me the other one.",pair)).toBe("KB-BLUE");
+  for (const c of [ctx,{...pair,focus:undefined},{...pair,focus:"KB-FULL"}])
+    expect(inspectReference("Show me the other one.",c)).toBeNull();
+});
 
 test("A2 consistent redundant selectors bind to the same visible card",()=>{
   for (const ordinal of ["runner-up","second","option two","#2","2nd"]) {
