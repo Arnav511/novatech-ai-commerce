@@ -42,7 +42,7 @@ export type Measured=ReturnType<typeof score> & {assessment:ReturnType<typeof as
 export async function withShopper<T>(run:(step:(e:Expected)=>Promise<Measured>,
   say:(message:string)=>Promise<Observation & {decision?:Decision}>,
   ageSnapshot:(field:"price"|"stock"|"revision"|"expiry")=>Promise<void>)=>Promise<T>,
-  interpretPacket:(input:Packet)=>unknown=simulatePacket) {
+  interpretPacket:(input:Packet)=>unknown=simulatePacket,educate?:(question:string)=>unknown) {
   await pool.query("truncate pg_temp.bucket,pg_temp.usage,pg_temp.hold,pg_temp.provider_campaign");
   const {rows:[row]}=await pool.query("insert into pg_temp.provider_campaign default values returning ledger_id");
   const permit=await activate(db,{ledger:row.ledger_id,model:mini,version:schedule.version,fx:12000,funded:50000});
@@ -91,6 +91,13 @@ export async function withShopper<T>(run:(step:(e:Expected)=>Promise<Measured>,
         bytes.push(Buffer.byteLength(String(init?.body)));
         const items=JSON.parse(String(init?.body)).input;
         const input=JSON.parse(items[0].content);
+        if (input?.question) {
+          tools.push("education");
+          const answer=educate?.(input.question);
+          if (answer instanceof Response) return answer;
+          return completed([message(answer)],{usage:{input_tokens:100,output_tokens:10,total_tokens:110,
+            input_tokens_details:{cached_tokens:0},output_tokens_details:{reasoning_tokens:0}}});
+        }
         if (items.length===1) tools.push(input?.message||input?.tokens?"meaning":input?.words?"fragment":input?.name??"clarification");
         const output=e.event==="badOutput"?message({kind:"add",approved:true}):
           items.length>1?message(JSON.parse(items[2].output)):
@@ -155,7 +162,9 @@ export async function withShopper<T>(run:(step:(e:Expected)=>Promise<Measured>,
       }
       const ms=Math.round(performance.now()-t);
       if (alien) isolated=(await cart.read(alien.guest)).revision==="0";
-      const currentTurn=await current();
+      // An uncertain educational dispatch closes access. Observe the manual
+      // cart independently without trying to reopen the disabled session.
+      const currentTurn=educate && error==="DISABLED"?undefined:await current();
       // A semantic turn can execute a validated local tool without a model echo.
       // Count only a committed call on this turn, never a predicted intent.
       if (tools.includes("meaning") && reply && currentTurn?.id===reply.turnId) {

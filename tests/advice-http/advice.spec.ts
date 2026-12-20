@@ -47,6 +47,11 @@ test("A1 A2 A4 Q2 verified reasons, changed priorities, value, recovery and cart
   expect((await ask("Is the expensive one worth it?")).text).toContain("6 g lighter");
   expect((await ask("What is the DPI of the second mouse?")).text).toContain("DPI 16000");
   fixture("next-minute");
+  const desktop=await ask("Explain RAM to a beginner.");
+  expect(desktop.text).toContain("General guidance · RAM is fast workspace");
+  expect(desktop.summary?.results[1].selected).toBe(true);
+  expect(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
+  fixture("next-minute");
   await page.setViewportSize({width:320,height:800});
   expect((await ask("The first one")).products[0].sku).toBe("MS-AIM");
   const saving=await ask("Show me something cheaper.");
@@ -59,6 +64,22 @@ test("A1 A2 A4 Q2 verified reasons, changed priorities, value, recovery and cart
   fixture("next-minute");
   expect((await ask("What is DPI?")).text).toContain("sensitivity");
   expect((await ask("No thanks")).text).toContain("unchanged");
+  await panel.getByRole("button",{name:"Reset"}).click();
+  await expect(panel.getByText("What are you looking for?")).toBeVisible();
+  fixture("next-minute");
+  const headphones=await ask("Study headphones up to 4000");
+  expect(headphones.products.map(p=>p.sku)).toEqual(["HP-CAMPUS","HP-TALK","HP-FOCUS"]);
+  expect((await ask("The first one")).products[0].sku).toBe("HP-CAMPUS");
+  const general=await ask("What is RAM?");
+  expect(general.text).toContain("General guidance · RAM is fast workspace");
+  expect(general.summary?.results[0].selected).toBe(true);
+  expect((await ask("Explain that more simply.")).text).toContain("temporary workspace");
+  fixture("next-minute");
+  expect((await ask("What is ANC and which displayed headphones support it?")).text)
+    .toMatch(/Campus Wire.*no.*Classroom Talk.*no.*Focus 32.*yes/i);
+  expect((await ask("What is polling rate?")).text).toContain("explanation is unavailable");
+  await expect(panel.locator('img[src="x"]')).toHaveCount(0);
+  expect((await ask("The second one")).products[0].sku).toBe(headphones.products[1].sku);
   await expect(panel.getByRole("region",{name:"Review addition"})).toHaveCount(0);
   expect(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
   const {violations}=await new AxeBuilder({page}).analyze();
@@ -70,4 +91,7 @@ test("A1 A2 A4 Q2 verified reasons, changed priorities, value, recovery and cart
   await expect(other.getByLabel("Invitation code")).toBeVisible();
   await other.close();
   fixture("stop");
+  await panel.getByRole("button",{name:"Close Guide"}).click();
+  await page.getByRole("link",{name:"Inspect Signal 75"}).click();
+  await expect(page.getByRole("dialog").getByRole("heading",{name:"Signal 75"})).toBeVisible();
 });

@@ -8,6 +8,7 @@ import {abortKind,providerId,record,requireTime,timer,type Failure} from "./timi
 import {semanticDigest} from "./semantic-digest";
 import {intent as interpretation,privacyVersion,privateText} from "@/domain/guide-semantics";
 import {meaning} from "@/domain/guide-language";
+import {answerSchema,screened} from "@/domain/guide-education";
 import {fragmentSchema} from "@/domain/shopping-intent";
 import { payload, unavailable, type Input, type Reply } from "./provider";
 
@@ -49,11 +50,12 @@ function decode(raw:unknown,input:Input,count:number,permit:Permit):Reply {
       return {output:actual,callId:item.call_id,usage:counters};
     }
     const item=message.parse(output[0]);
-    return {output:(input.semantic?interpretation:input.language?meaning:input.frame?fragmentSchema:decisionSchema).parse(JSON.parse(item.content[0].text)),usage:counters};
+    return {output:(input.education?answerSchema:input.semantic?interpretation:input.language?meaning:input.frame?fragmentSchema:decisionSchema).parse(JSON.parse(item.content[0].text)),usage:counters};
   } catch {return rejected;}
 }
 
 export type EvaluationProvider={
+  readonly educationRehearsal?:boolean;
   permit:Permit;
   request:(input:Input,signal:AbortSignal,check:()=>Promise<void>,dispatched:()=>void)=>Promise<Reply>;
 };
@@ -82,9 +84,10 @@ function networkFailure(error:unknown):Failure {
 }
 
 export function responsesAdapter(permit:Permit,key:string,transport:typeof fetch=fetch,onSemanticDigest?:(digest:string)=>void):EvaluationProvider {
-  return {permit,async request(input,signal,check,dispatched) {
-    // Only explicitly injected test transports may rehearse the new boundary offline.
-    const rehearsal=transport!==fetch && (key==="offline" || key==="offline-only");
+  // No live educational dispatch until a new processing purpose is approved.
+  const rehearsal=transport!==fetch && (key==="offline" || key==="offline-only");
+  return {permit,educationRehearsal:rehearsal,async request(input,signal,check,dispatched) {
+    if (input.education && (!rehearsal || !screened(input.education.question))) throw unavailable();
     if (input.semantic && (privateText(input.semantic.message) || (!rehearsal &&
         process.env.GUIDE_MESSAGE_APPROVAL!==privacyVersion))) throw unavailable();
     // Project host, logging and retry behavior must not be inherited from SDK environment defaults.

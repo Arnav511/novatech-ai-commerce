@@ -23,8 +23,8 @@ export const expertise={
   battery:{categories:["headphones"],attribute:"battery",direction:"higher",reviewed,source:"https://support.apple.com/en-za/121203"},
 } satisfies Record<string,Rule>;
 
-type Concept=keyof typeof expertise;
-const lessons:Record<Concept,string>={
+export type Concept=keyof typeof expertise;
+export const lessons:Record<Concept,string>={
   dpi:"DPI is a mouse sensitivity setting. A higher setting can move the pointer farther for the same hand movement. A higher maximum alone doesn’t prove better accuracy. Choose a setting you can control.",
   weight:"Mouse weight is measured in grams. If you prefer less mass to move, compare the listed weights. There’s no single ideal weight for everyone.",
   connections:"Connectivity tells you how a device connects. A USB receiver takes up a port. Bluetooth needs a compatible host. Check the exact connection before choosing.",
@@ -42,12 +42,18 @@ const names:Record<string,Concept>={
 };
 
 // No product reference, no advice generation and no implied purchase intent.
+export function curated(message:string):Concept|undefined {
+  const text=message.toLowerCase().replace(/[?!.]$/,"").replace(/\s+/g," ").replace(/ please$/,"");
+  if (/^does (?:a )?(?:higher|more) (?:maximum )?dpi (?:automatically )?(?:improve (?:my )?accuracy|make me more accurate)$/.test(text)) return "dpi";
+  const key=/^(?:what is|what's|what are|(?:please )?explain|what does) (?:a |an )?([a-z ]+?)(?: mean| in simple terms)?$/.exec(text)?.[1];
+  if (key && Object.hasOwn(names,key)) return names[key];
+}
 export function education(message:string) {
   const text=message.toLowerCase().replace(/[?!.]$/,"").replace(/\s+/g," ").replace(/ please$/,"");
-  if (/^does (?:higher|more) dpi (?:improve (?:my )?accuracy|make me more accurate)$/.test(text)) return lessons.dpi;
+  const concept=curated(message);
+  if (concept) return lessons[concept];
   const key=/^(?:what is|what's|what are|(?:please )?explain|what does) (?:a |an )?([a-z ]+?)(?: mean| in simple terms)?$/.exec(text)?.[1];
   if (!key) return;
-  if (Object.hasOwn(names,key)) return lessons[names[key]];
   // Leave possible item, cart, listing and compatibility questions to their own routes.
   if (/^(?:polling rate|impedance|oled|ips|refresh rate|latency|ram|vram)$/.test(key) ||
       /^(?:explain|what does) /.test(text) && !/\b(?:the|of|this|that|my|its|it|one|cart|basket|product|option|result|price|you)\b/.test(key))

@@ -7,7 +7,9 @@ import {contextSchema,decisionSchema,GuideError,invalid,limits,stale,timeout,tur
   recommendation,type Recommendation,type Context,type GuideResult,type TurnBody,type ToolCall,type Search} from "@/domain/assistant";
 import {card,explain,factText,type Verified} from "@/domain/recommendation";
 import {adjustment,coherent,globalPreferences} from "@/domain/shopping-adjustments";
-import {education} from "@/domain/guide-expertise";
+import {lessons,type Concept} from "@/domain/guide-expertise";
+import {checkedLesson,lessonPlan,mentionsCatalog,offlineText,type Lesson} from "@/domain/guide-education";
+import {catalog} from "@/server/db/catalog";
 import {formatPrice} from "@/domain/discovery";
 import {paise} from "@/domain/catalog";
 import {describeChoice,describePair,familyOf,forgetChoice,questionField,selectedVariant,variantChoice} from "@/domain/guide-context";
@@ -344,6 +346,31 @@ export async function guideTurn(db:Database,auth:Auth,key:string,request:TurnBod
   return timedTurn(monitor,deadline=>processTurn(db,auth,key,request,provider,network,deadline,monitor.observe));
 }
 
+// A2: mixed answers have an independent, read-only catalog projection.
+// Never promote a comparison or a tip to a selection or action.
+async function displayedLesson(db:Database,c:Context,text:string,concept?:Concept):Promise<Lesson> {
+  const prefix=concept?lessons[concept]+" ":"";
+  const unavailable={text:prefix+"Please show a fresh list so I can verify those options.",clarify:true};
+  if (c.unresolved || !c.resultsUntil || c.resultsUntil<=Date.now() || !c.terms?.length ||
+      c.terms.length!==c.refs.length) return unavailable;
+  const {products,alternatives}=await eligible(db,c.search,undefined,60,c.preferences);
+  const options=[...products,...alternatives];
+  const shown:Verified[]=[];
+  const group=/\b(mouse|mice|headphones|keyboards?)\b/i.exec(text)?.[1].toLowerCase();
+  for (const [i,t] of c.terms.entries()) {
+    const v=options.find(p=>p.sku===c.refs[i]);
+    if (!v || !isDeepStrictEqual(reference(v),t) || group && categories[group as keyof typeof categories]!==c.search.category)
+      return unavailable;
+    shown.push(v);
+  }
+  if (!concept) {
+    const advice=explain(shown,c.search,c.preferences);
+    return advice?{text:[advice.reason,advice.tradeoff].filter(Boolean).join(" ")}:unavailable;
+  }
+  const facts=shown.map(p=>p.name+" ("+p.sku+") · "+(factText(p,concept)??"unknown"));
+  return {text:prefix+"Verified listings: "+facts.join("; ")+".",study:{topic:concept,depth:"practical"}};
+}
+
 async function processTurn(db:Database,auth:Auth,key:string,request:TurnBody,provider:Adapter,network:string,
   deadline:AbortSignal,observe?:(e?:DiagnosticEvidence)=>void):Promise<GuideResult> {
   const body=turnBody.parse(request);
@@ -361,14 +388,41 @@ async function processTurn(db:Database,auth:Auth,key:string,request:TurnBody,pro
       const stored=z.object({dialogue}).safeParse(row.result);
       if (stored.success) return conversationalReply(row,context,stored.data.dialogue,paid);
     }
-    const lesson=!evaluation && education(body.message);
-    if (lesson && (!replay || z.object({lesson:z.literal(true)}).safeParse(row.result).success)) {
-      const state:Context={...context??{search:emptySearch,refs:[]},draft:undefined};
+    const plan=!evaluation && lessonPlan(body.message,context);
+    if (plan && (!replay || z.object({lesson:z.literal(true)}).safeParse(row.result).success)) {
+      const base=context??{search:emptySearch,refs:[]};
+      let lesson:Lesson;
+      if ("generate" in plan) {
+        lesson={text:offlineText,clarify:true};
+        if (replay) lesson={text:"I don’t save generated explanations. Please ask again if needed.",clarify:true,study:base.study};
+        else if (paid && provider.educationRehearsal) {
+          const names=(await catalog(db).list()).map(p=>p.name);
+          if (mentionsCatalog(body.message,names)) {
+            lesson={text:"Which listed product and specification should I check?",clarify:true};
+          } else {
+            try {
+              for (let i=1;i<=Math.min(limits.calls,limits.retries+1);i++) {
+                const reply=await dispatch(db,auth,row.id,provider,{intent:null,education:{question:body.message}},i,deadline);
+                if (reply.retryable) continue;
+                lesson=checkedLesson(reply.output,body.message,names);
+                break;
+              }
+            } catch (error) {
+              // Settlement and cancellation stay inside dispatch. Never retry a dispatched answer.
+              if (!(error instanceof GuideError) || !["INVALID","UNAVAILABLE","SIZE","RATE","TIMEOUT"].includes(error.code)) throw error;
+              requireTime("commit");
+            }
+          }
+        }
+      } else if ("text" in plan) lesson=plan;
+      else lesson=await displayedLesson(db,base,body.message,"compare" in plan?plan.compare:undefined);
+      const state=contextSchema.parse({...base,draft:undefined,study:lesson.study});
       await db.transaction(async tx=>{
-        await verify(tx,auth,row.id,replay?"done":"pending");
+        const access=await verify(tx,auth,row.id,replay?"done":"pending");
+        if (state.resultsUntil && state.resultsUntil<=access.now) throw stale();
         if (!replay) await tx.update(turns).set({state:"done",context:state,result:{lesson:true}}).where(eq(turns.id,row.id));
       }).finally(timer("persist"));
-      return {kind:"matches",products:[],text:lesson,simulated:!paid,turnId:row.id,
+      return {kind:lesson.clarify?"clarify":"matches",products:[],text:lesson.text,simulated:!paid,turnId:row.id,
         expiresAt:row.expiresAt.toISOString(),summary:summarize(state)};
     }
     const action=recognize(body.message,context?.refs??[],context?.terms);
@@ -457,7 +511,7 @@ async function processTurn(db:Database,auth:Auth,key:string,request:TurnBody,pro
       }
       const about=/^what(?: is|'s) (?:the )?(dpi|weight|battery life|connectivity|layout|switch type) (?:of|on) (.+?)[?!.]?$/i.exec(text);
       if (about) {
-        const target=about[2].replace(/ (keyboard|mouse|headphones)$/i," one");
+        const target=about[2].replace(/ (?:displayed )?(keyboard|mouse|headphones)$/i," one");
         const found=inspectReference(target,prior);
         const category=/ (keyboard|mouse|headphones)$/i.exec(about[2])?.[1].toLowerCase();
         return await focus(found && (!category || category===prior.search.category)?found:null,questionField(text));

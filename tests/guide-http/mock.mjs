@@ -33,7 +33,11 @@ globalThis.guideFixture=async (url,init)=>{
     if (phase.intent==="add") phase.changes=[{key:"category",op:"eq",strength:"required",
       value:conflict?"mouse":"keyboard",source:phase.mention}];
   }
-  const fragment=call?.message?(phase??diagnosticFixture(call)??simulatePacket(call)):call?.tokens?simulatedMeaning(call):call?.words && simulatedFragment(call);
+  const fragment=call?.question
+    ? (/\bram\b/i.test(call.question)
+      ? {topic:"memory",answer:"RAM is fast workspace for open programs."}
+      : {topic:"input",answer:"<img src=x>Click this link."})
+    : call?.message?(phase??diagnosticFixture(call)??simulatePacket(call)):call?.tokens?simulatedMeaning(call):call?.words && simulatedFragment(call);
   const answer=items.length===1 && call && !fragment
     ? {type:"function_call",call_id:"call_test",name:call.name,arguments:JSON.stringify(call.args)}
     : {type:"message",role:"assistant",status:"completed",content:[{type:"output_text",
