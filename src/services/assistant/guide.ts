@@ -348,8 +348,8 @@ export async function guideTurn(db:Database,auth:Auth,key:string,request:TurnBod
 
 // A2: mixed answers have an independent, read-only catalog projection.
 // Never promote a comparison or a tip to a selection or action.
-async function displayedLesson(db:Database,c:Context,text:string,concept?:Concept):Promise<Lesson> {
-  const prefix=concept?lessons[concept]+" ":"";
+async function displayedLesson(db:Database,c:Context,text:string,concept?:Concept,drawbacks?:string):Promise<Lesson> {
+  const prefix=concept && c.study?.topic!==concept?lessons[concept]+" ":"";
   const unavailable={text:prefix+"Please show a fresh list so I can verify those options.",clarify:true};
   if (c.unresolved || !c.resultsUntil || c.resultsUntil<=Date.now() || !c.terms?.length ||
       c.terms.length!==c.refs.length) return unavailable;
@@ -362,6 +362,16 @@ async function displayedLesson(db:Database,c:Context,text:string,concept?:Concep
     if (!v || !isDeepStrictEqual(reference(v),t) || group && categories[group as keyof typeof categories]!==c.search.category)
       return unavailable;
     shown.push(v);
+  }
+  if (drawbacks) {
+    const sku=inspectReference(drawbacks,c);
+    const item=shown.find(p=>p.sku===sku);
+    if (!item || c.family) return {text:"Which displayed option should I check for trade-offs?",clarify:true};
+    const caution=factText(item,"backlight")==="no"?"No backlighting is listed. Consider that if you type in dim light.":
+      factText(item,"anc")==="no"?"No active noise cancellation is listed. Consider that if you often travel.":
+      item.connections?.length===1?"Only "+item.connections[0]+" is listed. Check that connection against your device.":
+      "I can’t establish a drawback from these facts alone. Which feature matters most to you?";
+    return {text:item.name+" ("+item.sku+") · "+caution};
   }
   if (!concept) {
     const advice=explain(shown,c.search,c.preferences);
@@ -415,7 +425,8 @@ async function processTurn(db:Database,auth:Auth,key:string,request:TurnBody,pro
           }
         }
       } else if ("text" in plan) lesson=plan;
-      else lesson=await displayedLesson(db,base,body.message,"compare" in plan?plan.compare:undefined);
+      else lesson=await displayedLesson(db,base,body.message,"compare" in plan?plan.compare:undefined,
+        "drawbacks" in plan?plan.drawbacks:undefined);
       const state=contextSchema.parse({...base,draft:undefined,study:lesson.study});
       await db.transaction(async tx=>{
         const access=await verify(tx,auth,row.id,replay?"done":"pending");

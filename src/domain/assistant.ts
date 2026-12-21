@@ -77,7 +77,7 @@ const preferences=z.strictObject({
 export type Preferences=z.infer<typeof preferences>;
 export const subject=z.enum(["memory","display","audio","input","compute","storage","network","other"]);
 export const teaching=z.strictObject({
-  topic:z.enum([...subject.options,"dpi","weight","connections","buttons","layout","switches","anc","battery"]),
+  topic:z.enum([...subject.options,"dpi","weight","connections","buttons","layout","switches","anc","battery","oledIps"]),
   depth:z.enum(["simple","technical","example","practical"]),
 });
 export const contextSchema=z.strictObject({search:searchSchema,refs:z.array(sku).max(5),

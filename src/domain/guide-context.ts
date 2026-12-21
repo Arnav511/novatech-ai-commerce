@@ -11,6 +11,7 @@ export function forgetChoice(previous:Context):Context {
   delete context.inspected;
   delete context.previous;
   delete context.draft;
+  delete context.study;
   return context;
 }
 

@@ -13,7 +13,7 @@ export const redirect="I can help with electronics and shopping. What technology
 export const currentLimit="I can’t check current releases, offers, prices or benchmark rankings outside this catalog. Check a dated manufacturer or retailer listing.";
 export const privateLimit="Please remove personal information, credentials, serial numbers and links before asking.";
 export type Lesson={text:string;study?:Teaching;clarify?:boolean};
-type Plan=Lesson|{generate:true}|{compare:Concept}|{recommend:true};
+type Plan=Lesson|{generate:true}|{compare:Concept}|{recommend:true}|{drawbacks:string};
 export function screened(q:string) {
   return !privateText(q) && !/\b(?:serial|imei|service tag|machine id|device id)\b/i.test(q);
 }
@@ -38,9 +38,33 @@ const memory={
   example:"For example, a game and a browser share RAM. Closing tabs can leave more working space for the game.",
   practical:"Check memory use during the task that feels slow. More RAM may not help if you already have spare capacity.",
 };
+// Reviewed general principles and sources are in system-design.md. Match
+// complete quantities with units, never numbers extracted from store claims.
+function numericalLesson(q:string):Lesson|undefined {
+  const pair=q.replace(/^(?:compare|how do|what is the difference between) /,"").replace(/ differ$/,"");
+  const hz=/^([1-9]\d{0,3}) ?hz (?:and|vs|versus) ([1-9]\d{0,3}) ?hz(?: refresh rates?)?$/.exec(pair);
+  if (hz) return {text:"For a screen, "+hz[1]+" Hz and "+hz[2]+" Hz mean "+hz[1]+" and "+hz[2]+" refreshes per second. Higher refresh can make motion smoother if your system can supply the frames."};
+  const pixels=/^([1-9]\d{2,3})p (?:and|vs|versus) ([1-9]\d{2,3})p$/.exec(pair);
+  if (pixels) return {text:pixels[1]+"p and "+pixels[2]+"p refer to "+pixels[1]+" and "+pixels[2]+" vertical lines of pixels. More lines can show finer detail. Screen size and scaling matter for readability."};
+  const poll=/^(?:explain|what is|what does) (?:a |an )?([1-9]\d{0,3}|[1-9],\d{3}) ?hz (?:mouse )?polling rate(?: mean)?$/.exec(q);
+  if (poll) return {text:"The nominal polling rate is "+poll[1].replace(",","")+" polls per second. The whole system also affects how quickly motion appears on screen."};
+  if (/^(?:wi-?fi )?(?:2\.4 ?ghz (?:vs|and|versus) 5 ?ghz|5 ?ghz (?:vs|and|versus) 2\.4 ?ghz)(?: wi-?fi)?$/.test(pair))
+    return {text:"With Wi-Fi, 2.4 GHz often reaches farther. 5 GHz can carry data faster at short range. Walls and congestion can change the result."};
+  if (/^is [1-9]\d{0,2} ?gb (?:of )?ram (?:enough|sufficient) for (?:coding|programming|development)$/.test(q))
+    return {text:"It depends on your workload. Check memory usage with your editor, browser and other tools open. Do you also run virtual machines or containers?",study:{topic:"memory",depth:"practical"}};
+}
+
 function followUp(s:Teaching|undefined,q:string):Lesson {
   if (!s) return {text:"Which electronics topic would you like me to explain?",clarify:true};
   const d=depth(q),study={...s,depth:d};
+  if (s.topic==="oledIps") {
+    const text=q.includes("programming")?"For programming, compare text clarity and comfortable scaling on both IPS and OLED. Neither label alone tells you how readable code will be.":
+      q.includes("gaming")?"OLED can show dark scenes with strong contrast. For gaming, compare refresh rate and response time on both OLED and IPS screens.":
+      d==="example"?"Picture white subtitles on a black screen. OLED can switch off the surrounding pixels. IPS uses a backlight, so black can look slightly grey.":
+      d==="simple"?"OLED pixels make their own light. IPS screens use a light behind the pixels.":
+      "OLED pixels can turn off individually for deep blacks. IPS uses a shared backlight. The difference is easiest to notice in dark scenes.";
+    return {text,study};
+  }
   if (s.topic==="memory") return {study,text:memory[d]};
   if (Object.hasOwn(lessons,s.topic)) {
     const sentences=lessons[s.topic as Concept].split(/(?<=\.) /);
@@ -51,6 +75,8 @@ function followUp(s:Teaching|undefined,q:string):Lesson {
 
 export function lessonPlan(message:string,c?:Context):Plan|undefined {
   const q=message.toLowerCase().replaceAll("’","'").replace(/[?!.]+$/,"").replace(/\s+/g," ");
+  if (c?.study && /^(?:yes[, ]+)?(?:continue|confirm|go ahead|proceed)(?: please)?$/.test(q))
+    return {text:"There’s no active review. To start a fresh one, tell me which item and how many.",clarify:true,study:c.study};
   if (shopping.test(q)) {
     const [intro,action]=q.split(/\s+and\s+|[?.!;]\s+/);
     if (action && shopping.test(action) && /^(?:what (?:is|are)|explain)\b/.test(intro)) {
@@ -61,6 +87,11 @@ export function lessonPlan(message:string,c?:Context):Plan|undefined {
   }
   if (changing.test(q) && (technical.test(q) || /\b(prices?|marketplace|offers?|deals?|benchmarks?|rankings?|availability|compatibility)\b/.test(q)))
     return {text:currentLimit};
+  const units=numericalLesson(q);
+  if (units) return units;
+  if (c?.study && /^(?:what about (?:gaming|programming)|how does (?:it|that) compare with the other technology|would (?:that|it) be useful for (?:programming|gaming))$/.test(q))
+    return c.study.topic==="oledIps"?followUp(c.study,q):
+      {text:"Which technologies or use case would you like to compare?",clarify:true,study:c.study};
   if (/^(?:i'm |i am )?(?:completely )?new to this$/.test(q) ||
       /^(?:can you |could you )?(?:explain (?:that|it|the previous answer)(?: more)? (?:simply|technically|in detail)|give me (?:a technical explanation|more technical detail|an example)|why does (?:that|it) matter|how does (?:it|that) affect gaming|do i (?:really )?need (?:it|that))$/.test(q))
     return followUp(c?.study,q);
@@ -76,9 +107,14 @@ export function lessonPlan(message:string,c?:Context):Plan|undefined {
     return {text:"I can’t verify compatibility from that alone. Which connector, port or Bluetooth support does your device have?"};
   }
   const [head,tail,...extra]=q.split(/\s+(?:and|also)\s+(?=which|what|does|do|can|is|how)/);
+  const drawbacks=/^what (?:are the|are its) (?:drawbacks|downsides|limitations|trade[- ]offs)(?: (?:of|for) (.+))?$/.exec(q);
+  if (drawbacks) return {drawbacks:drawbacks[1]??"it"};
+  const supports=/^(?:which|do|does) (?:of )?(?:the )?(?:these|those|displayed|listed) (?:displayed )?(?:headphones|mice|keyboards|products|options|ones) (?:supports?|have|has) (it|that|this|anc)$/;
+  const feature=supports.exec(q);
+  if (feature && (feature[1]==="anc" || c?.study?.topic==="anc")) return {compare:"anc"};
   const mixed=tail && curated(head);
   if (mixed) {
-    if (!extra.length && /^(?:which|do|does) (?:of )?(?:the )?(?:these|those|displayed|listed) (?:displayed )?(?:headphones|mice|keyboards|products|options|ones) (?:supports?|have|has) (?:it|that|this|anc)$/.test(tail) &&
+    if (!extra.length && supports.test(tail) &&
         (!tail.endsWith(" anc") || mixed==="anc")) return {compare:mixed};
     return {text:lessons[mixed]+" Please ask about one listed item separately so I can verify its specifications."};
   }
@@ -122,5 +158,6 @@ export function checkedLesson(raw:unknown,question:string,names:string[]):Lesson
   if (topic==="uncertain" || text.length<12 || shopping.test(text) || !screened(text) ||
       forbidden.some(rule=>rule.test(text)) || mentionsCatalog(text,names) || (text.match(/\?/g)?.length??0)>1) return failure;
   if (topic==="memory" && !/\b(?:ram|memory)\b/i.test(question)) return failure;
-  return {text:"General guidance · "+text,study:{topic,depth:depth(question.toLowerCase())}};
+  const displayPair=topic==="display" && /\boled\b/i.test(question) && /\bips\b/i.test(question);
+  return {text:"General guidance · "+text,study:{topic:displayPair?"oledIps":topic,depth:depth(question.toLowerCase())}};
 }

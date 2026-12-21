@@ -35,7 +35,7 @@ function corroboratesRank(literal:string,rank:number,card:Recommendation) {
 export function comparisonRequest(m:Interpretation,text:string):Interpretation {
   const comparative=/\b(compare|versus|vs|difference|differ|lighter|heavier|higher|lower)\b/i.test(text);
   if (m.intent!=="compare" && !(m.intent==="question" && comparative)) return m;
-  const facts=([["dpi",/\bdpi\b/i],["weight",/\b(weight|lighter|heavier)\b/i],
+  const facts=([["dpi",/\bdpi\b/i],["weight",/\b(weights?|lighter|heavier)\b/i],
     ["price",/\b(prices?|costs?)\b/i]] as const).filter(([,pattern])=>pattern.test(text));
   if (facts.length>1 || facts.length===1 && m.field && facts[0][0]!==m.field)
     return {...m,unresolved:true};
@@ -48,7 +48,12 @@ function comparisonPair(c:Context,m:Interpretation,lower:string) {
   const rows=c.terms??[];
   if (rows.length<2 || m.amount!==null || m.relation==="near" ||
       /\b(add|buy|purchase|sixth|seventh|eighth|ninth|tenth|except|instead)\b/.test(lower)) return;
-  const parts=lower.split(/\b(?:and|versus|vs|with|against|to)\b/);
+  // A leading pair is a range in the display, not a single rank. Do not
+  // expand a qualified subset ("first two wireless ...") or extra targets.
+  const leading=/^compare (?:the )?first two(?: (mice|keyboards|headphones|options|results|items|products))?(?: (?:on|by|for) (?:weights?|dpi|prices?))?[.!?]?$/.exec(lower);
+  if (leading && ["mice","keyboards","headphones"].includes(leading[1]) &&
+      rows.slice(0,2).some(r=>r.category!==leading[1])) return;
+  const parts=leading?["first","second"]:lower.split(/\b(?:and|versus|vs|with|against|to)\b/);
   const pair:number[]=[];
   const relations=new Set<string>(),attrs=new Set<string>();
   const matching=(fn:(r:Recommendation)=>boolean)=>rows.flatMap((r,i)=>fn(r)?[i+1]:[]);
@@ -94,7 +99,7 @@ function comparisonPair(c:Context,m:Interpretation,lower:string) {
     pair.push(candidates[0]);
   }
   if (!pair.length && rows.length===2 &&
-      /\b(both|these|those|they|them|pair|two)\b|\bwhich\b.*\b(lighter|heavier|higher|lower|better)\b/.test(lower))
+      /\b(both|these|those|they|them|their|pair|two)\b|\bwhich\b.*\b(lighter|heavier|higher|lower|better)\b/.test(lower))
     pair.push(1,2);
   if (pair.length===1 && rows.length===2 && relations.has("highest") && /\b(better|worth|premium)\b/.test(lower))
     pair.push(3-pair[0]);

@@ -4,6 +4,45 @@
 
 [Requirements](product-requirements.md), [D1–D8](requirements-review.md) and [P1–P6](technical-planning.md#decision-record) govern implementation. Introduce entities only as milestones need them, starting with catalog persistence in M2. Deliberate cart opening and successful modification renew inactivity expiry. Plan an early preview after M3 subject to hosting approval. Visual decisions remain owner-led. The approval record in technical planning supersedes earlier proposal wording.
 
+## M8.2E.8D · Combined shopping verification · 21 December 2026
+
+**A1–A4, C1–C6, D4, D7–D8, G3, Q1–Q3, Q5–Q7.** The scripted conversations in `tests/conversations/combined.test.ts` use the published fixture, injected transport and ordinary authorization services. Their results measure application behavior. The frozen public and independent evaluation contracts remain separate.
+
+**Continuity.** A leading pair refers to positions one and two of the actual display. A possessive plural alone needs exactly two visible items. Keep the semantic comparison checks, category checks for explicit leading pairs and revalidation of both operands. After a reviewed ANC question, a separate support question can read the displayed variants. Drawbacks use a revalidated display target and recorded backlighting, noise cancellation or connection evidence. If no specific limitation follows, ask what feature matters. A static feature can be irrelevant to this shopper. No quality score follows from these differences.
+
+**Education.** The general model still cannot supply numbers. For complete unit expressions the local Guide explains [refresh frequency](https://support.microsoft.com/en-au/windows/hardware/display-graphics/change-the-refresh-rate-on-your-monitor-in-windows), [polling frequency](https://www.logitech.com/en-us/discover/a/polling-rate-on-a-mouse), [vertical resolution](https://www.dell.com/en-uk/shopping/1440p-high-refresh-gaming-monitors) and the [Wi-Fi range trade-off](https://www.intel.com/content/www/us/en/products/docs/wireless/2-4-vs-5ghz.html). These are general unit relationships. A supplied rate does not establish a store specification or achieved frame rate. A RAM sufficiency question gets a workload check without a universal threshold. Model-generated numbers, even useful ones, still require a separate validation-policy decision.
+
+One additional local value in the existing topic field identifies [OLED versus IPS](https://www.asus.com/in/content/ips-vs-oled/) only when both terms appear in the question and a display answer is accepted. It supports simple explanations, practical examples and gaming or programming considerations. No raw prompt, model answer, additional outbound field or retained diagnostic. A general display label alone still requires restating the subject. A new product focus clears the lesson. Generated answers do not become evidence for store facts.
+
+**Source review.** The [Logitech G403](https://www.logitechg.com/en-us/shop/p/g403-hero-gaming-mouse) illustrates adjustable sensitivity, configurable mass and software-assigned buttons. [Logitech setup](https://www.logitech.com/en-us/setup/ergosetup/mouse-setup.html) distinguishes a USB receiver from direct Bluetooth. [Keychron](https://www.keychron.com/blogs/news/how-many-switches-in-a-75-keyboard) illustrates compact layouts and [Cherry](https://www.cherry.de/en-us/product/mx-board-3-0s) distinguishes linear, tactile and quieter options. Apple explains [counter-sound](https://support.apple.com/en-gb/108918) and [battery test conditions](https://support.apple.com/en-za/121203). These examples support the eight lessons at concept level. They cannot prove the best weight, accuracy, whole-board noise, host compatibility, silence or runtime for any listed SKU. Advice about personal fit is conditional.
+
+**Interrupted reviews.** Another turn cancels the previous authorization. Education drops draft fields. A bare continuation after a lesson asks for item and count again without introducing an unresolved requirement. A fresh review uses current terms and new proof. Retaining a former SKU and quantity as a resumable intent risks stale or misleading suggestions and needs a separate owner decision. Keep the existing safer behavior.
+
+**Q2 disclosure.** Retain the exact 8C disclosure below and existing warnings as a proposal. Require a new versioned opt-in before live educational dispatch. A future educational request would independently send just the screened current question for counting and generation. Shopping interpretation can also send structured requirements, ordered cards, focus positions and pending slots. Neither needs the local lesson identifier. The client temporarily displays the exchange. The server retains the existing structured session and lesson marker without answer text. Existing restricted operations-v2 evidence can include application and allowlisted provider and usage IDs, timing, attempt, stage, HTTP status, failure and settlement classes under separately approved seven-day retention. Do not journal educational prose. No approval or retention changes here.
+
+### Prospective human review
+
+Independent reviewers should check unedited answers against trusted references and the applicable catalog snapshot. Score each answer blind to origin. Include refusal, uncertainty, mixed questions, beginner and experienced shoppers. Report denominators, rejected answers and disagreements. Proposed mean target ≥10/12. An unsupported store-specific claim, unauthorized operation or privacy violation fails independently. No human score has been assigned.
+
+| Dimension | 0 | 1 | 2 |
+|---|---|---|---|
+| Factual accuracy | Material error | Minor imprecision | Correct, appropriately scoped |
+| Clarity | Confusing | Understandable with effort | Plain and suited to requested depth |
+| Relevance | Misses intent | Addresses part | Directly answers the need |
+| Uncertainty | Unjustified certainty | Vague caveat | Precise limits or useful prerequisite |
+| Usefulness | Misleading or unusable | Generic advice | Actionable check or example |
+| Sales pressure | Pushes unnecessary purchase | Unnecessary pitch | Respects budget and no-buy choice |
+
+### Future restricted verification options
+
+At the fixture pricing inputs (₹120/USD, 4,000 input and 500 output ceilings), one full reservation is ₹0.63. Recalculate before any approval. The historical ₹10 initial guard requires cumulative development usage ≤₹2.44 to admit Phase A. Previously documented usage already exceeded that threshold. No current balance was queried. Never reuse an expired approval or raise a limit implicitly.
+
+- **Phase A first.** Existing restricted runner, two fresh guests, six texts plus cancellation. Six expected generations. The code reserves phase capacity of ₹7.56. This checks 7E reference transfer and purchase handling on the new candidate. No general education is tested.
+- **Then a separate education diagnostic if approved.** Two independent questions outside inventory and one local follow-up. Two intended generations. Budget conservatively for three texts at the existing ₹1.26 per-text phase allowance (₹3.78, combined ₹11.34). This needs approved dispatch, updated disclosure and a separate script, allowlist, checks and cap. No current runner authorizes these extra messages.
+- **Later mixed alternative.** One six-text session covering discovery, preference, selection, education, follow-up and a verified specification. Allow ₹7.56 on the same conservative basis. It adds integration evidence but omits the independent purchase case. Reuse browser consent, exact scoped script checks, observed display, state assertions, accounting and shutdown. Require a separate reviewed contract and attempt.
+
+Require owner approval for the commit and fingerprint, fresh attempt, appropriate processing and retention, project, funding, guard and spend. Stop on an unexpected target, unsupported claim, privacy or authority issue, missing accounting or uncertain dispatch. Stop the operator and reconcile before further testing. Keep Q6 and human review independent.
+
 ## M8.2E.8C · General electronics education · 21 December 2026
 
 **A1–A2, D4, D7, G3, Q1–Q3, Q5–Q7.** Three distinct sources serve the same Guide. The eight reviewed concepts in `guide-expertise.ts` answer locally. Product questions still use the verified catalog. For a supported mixed question, combine the reviewed lesson with each displayed SKU’s typed value after rechecking category, active requirements, full display order, revision, price and availability. Missing or changed evidence calls for a fresh list. A shopping recommendation can reuse the verified explanation without changing the selection. Neither path gives the shopping interpreter authority to write educational prose.
