@@ -4,6 +4,7 @@ import { and, eq, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { GuideError } from "@/domain/assistant";
 import type { Database } from "@/server/db/connection";
+import {hostedRuntime} from "@/server/config";
 import { campaign, usage } from "@/server/db/schema";
 import type { Tx } from "./meter";
 
@@ -30,7 +31,7 @@ export function configuration(env:NodeJS.ProcessEnv=process.env) {
 }
 function parseConfiguration(env:NodeJS.ProcessEnv,mode:"evaluation"|"browser") {
   const parsed=settings.safeParse(env);
-  if (!parsed.success || parsed.data.ASSISTANT_MODE!==mode || env.CI || env.VERCEL || env.PW_CART_TEST || env.NODE_ENV==="production") throw closed();
+  if (!parsed.success || parsed.data.ASSISTANT_MODE!==mode || env.CI || hostedRuntime(env) || env.PW_CART_TEST || env.NODE_ENV==="production") throw closed();
   const p=parsed.data;
   return {key:p.OPENAI_API_KEY, policy:{
     ledger:p.AI_LEDGER_ID, fx:p.AI_INR_PAISE_PER_USD, funded:p.AI_FUNDED_PAISE,

@@ -6,13 +6,13 @@ import {useCart} from "@/features/cart/cart";
 import {formatPrice} from "@/domain/discovery";
 import {bootstrap} from "@/features/cart/client";
 import {ProductCard} from "@/features/catalog/product-card";
-import type {GuideResult} from "@/domain/assistant";
+import type {GuideAccessState,GuideResult} from "@/domain/assistant";
 import type {CartView} from "@/domain/cart";
 
 const money=(value:string)=>formatPrice(BigInt(value.replace(".","")));
 type Attempt={message:string;path:string;key:string;body:object};
 type Receipt={operationKey:string;text:string;cart:CartView};
-type Access={enabled:boolean;mode?:"simulation"|"live"|"mock";expiresAt?:string;priorTurnId?:string|null;contextUntil?:string;summary?:GuideResult["summary"]};
+type Access={enabled:boolean;state?:GuideAccessState;mode?:"simulation"|"live"|"mock";expiresAt?:string;priorTurnId?:string|null;contextUntil?:string;summary?:GuideResult["summary"]};
 type Exchange={message:string;answer?:GuideResult};
 class Failure extends Error {
   constructor(message:string,public status:number) {super(message);}
@@ -82,7 +82,7 @@ export function Guide({close,inspection,onInspect}:{close:()=>void;inspection:In
         setRecovery(key);
         setError("An earlier request was interrupted. Check for a committed addition before repeating it.");
       } else if (key) {
-        forget(key);
+        if (status?.enabled) forget(key);
         setError("The original request cannot be verified. Inspect your cart before repeating it.");
       }
     }
@@ -204,8 +204,12 @@ export function Guide({close,inspection,onInspect}:{close:()=>void;inspection:In
         <button disabled={!!pending} onClick={()=>act("end")}>End session</button></>}
     </div>}
     <div className="guide-feed" ref={feed}>
-      {access && !live && <div><h3>Invitation required</h3>
-        <p>{access.enabled?external?"Enter your private one-time code.":"Enter your one-time code for up to eight hours of access.":"Guide is currently disabled."} Explore and your cart are always available.</p></div>}
+      {access && !access.enabled && <div aria-live="polite">
+        <h3>{access.state==="temporarily-unavailable"?"Guide is temporarily unavailable":"Guide is currently disabled"}</h3>
+        <p>Explore and your cart are still available. Close the Guide to continue shopping.</p>
+      </div>}
+      {access?.enabled && !live && <div><h3>Invitation required</h3>
+        <p>{external?"Enter your private one-time code.":"Enter your one-time code for up to eight hours of access."} Explore and your cart are always available.</p></div>}
       {live && !history.length && <div><h3>{access?.priorTurnId?"Continue your search":"What are you looking for?"}</h3>
         <p>{access?.priorTurnId?"Your previous filters are still active. Reset to start fresh.":"Try “keyboards under ₹4,000”, then “wireless only”. You can also ask to see your cart."}</p></div>}
       {live && access?.summary && (access.summary.filters || access.summary.results.length>0) &&

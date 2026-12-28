@@ -78,6 +78,14 @@ afterAll(async()=>{
   await pool.end();
 });
 
+test("A1 Q1 judge credentials cannot redeem or resume through the tester-only browser grant",async()=>{
+  const token=await guest(),entry=await createInvite(db,"judge",1);
+  const browser={inviteId:entry.id,permit:{activation:randomUUID(),ledger,model:mini,fx:12000,funded:100,version:schedule.version}} as const;
+  await expect(redeem(db,token,entry.code,network,browser)).rejects.toMatchObject({status:401});
+  const {session}=await redeem(db,token,entry.code,network);
+  await expect(db.transaction(tx=>active(tx,{guest:token,session,browser}))).rejects.toMatchObject({status:401});
+});
+
 test("Q1 one redemption, digests, both expiries, guest binding, revocation",async()=>{
   const a=await guest(),b=await guest(),entry=await invite();
   const attempts=await Promise.allSettled([redeem(db,a,entry.code,network),redeem(db,a,entry.code,network)]);

@@ -1,5 +1,15 @@
 # Owner direction · 10 December 2026
 
+## M10A.2 · Restricted Guide handoff · 28 December 2026
+
+**P4, A1–A4, G3, Q1–Q3, Q5.** Keep Guide discoverable. While checking access, announce progress. For a closed Guide, show the server's disabled or temporarily unavailable state, no invitation or chat input, and a way back to Explore and the manual cart. Escape and Close return to the original page. No storefront redesign.
+
+`GET /api/assistant/session` retains `enabled` and the optional mode, expiry, prior turn, context expiry and summary fields. New optional `state` uses `GuideAccessState` from `src/domain/assistant.ts`. Hosted status currently returns only `enabled: false` with `disabled` or `temporarily-unavailable`. Missing state on a local response retains existing behavior. Never infer access from the mode, text, local storage or an invitation alone.
+
+Coordinate `src/features/guide.tsx`, `src/features/store.tsx`, the shared type and `src/server/assistant-http.ts` at integration. Future `invitation-required` means a labeled, pasteable private one-use code. `consent-required` needs current, unchecked shopping consent and independent optional education consent. Only a verified `active` session may send. `expired` must return to access instructions. These four hosted states are reserved. No live invitation or consent UI is enabled here.
+
+Keep existing plain text, products, SKU-linked advice, review, cancellation, cart updates and operation recovery. During unavailability preserve the pending tab key and direct the shopper to inspect the manual cart. Never report success or resubmit from a lost response. Future withdrawal and recovery need server-verified ownership even during shutdown.
+
 ## M8.2D · Local Guide access, 14 December
 
 Q1–Q3, A1–A4. The existing panel labels live OpenAI, local simulation, offline HTTP preview and disabled access separately. The restricted path presents an unchecked consent control before invitation redemption. Explain counting and generation, limited shopping data sent, retention, context reset and the option to shop manually. An offline preview simulates this choice without transmitting data. Keep the existing product inspection, confirmation, recovery and manual drawer interactions. Hosted disclosure and access remain pending.

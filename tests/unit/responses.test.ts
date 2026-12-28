@@ -40,16 +40,17 @@ test("Q2 no message dispatch or counting before distinct processing approval",as
 
 test("Q1 Q8 release target requires TLS, separate endpoints and exact production environment",()=>{
   const direct="postgresql://test:fixture@ep-example.ap-south-1.aws.neon.tech/shopping_release?sslmode=verify-full";
-  const pooled=direct.replace("ep-example.","ep-example-pooler.");
+  const pooled=direct.replace("ep-example.","ep-example-pooler.").replace("test:","shopping_app:");
   const env={NODE_ENV:"production",VERCEL:"1",VERCEL_ENV:"production",AI_ENABLED:"false",
-    ASSISTANT_MODE:"disabled",DATABASE_URL:pooled,CART_ORIGIN:"https://shop.example"} as const;
+    ASSISTANT_MODE:"disabled",DATABASE_URL:pooled,CART_ORIGIN:"https://shop.example",CART_SECRET:"a".repeat(64)} as const;
   expect(neonTarget("application",env).ssl.rejectUnauthorized).toBe(true);
   expect(neonTarget("maintenance",{NODE_ENV:"production",MIGRATION_DATABASE_URL:direct}).max).toBe(1);
   for (const change of [{DATABASE_URL:direct},{VERCEL_ENV:"preview"},{CART_ORIGIN:"http://shop.example"},
     {DATABASE_URL:pooled.replace("verify-full","disable")},{DATABASE_URL:pooled.replace("neon.tech","invalid.test")},
-    {AI_ENABLED:"true"},{TEST_DATABASE_URL:direct},{OPENAI_API_KEY:"test-only"},{MIGRATION_DATABASE_URL:direct}])
+    {EVALUATION_DATABASE_URL:direct},{TEST_DATABASE_URL:direct},{ASSISTANT_MODE:"browser"},{MIGRATION_DATABASE_URL:direct}])
     expect(()=>neonTarget("application",{...env,...change})).toThrow();
   expect(()=>neonTarget("maintenance",{NODE_ENV:"production",MIGRATION_DATABASE_URL:pooled})).toThrow();
+  expect(()=>neonTarget("maintenance",{NODE_ENV:"production",MIGRATION_DATABASE_URL:direct.replace("test:","shopping_app:")})).toThrow();
 });
 
 test("P3 Q5 standard pricing, cached usage, no implicit rate or funding and no production switch",()=>{

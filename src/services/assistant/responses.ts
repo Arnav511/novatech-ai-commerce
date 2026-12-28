@@ -3,7 +3,8 @@ import OpenAI from "openai";
 import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import { decisionSchema, GuideError, invalid, limits, timeout, toolCall } from "@/domain/assistant";
-import type { Permit } from "./campaign";
+import {closed,type Permit} from "./campaign";
+import {hostedRuntime} from "@/server/config";
 import {abortKind,providerId,record,requireTime,timer,type Failure} from "./timing";
 import {semanticDigest} from "./semantic-digest";
 import {intent as interpretation,privacyVersion,privateText} from "@/domain/guide-semantics";
@@ -85,8 +86,10 @@ function networkFailure(error:unknown):Failure {
 
 export function responsesAdapter(permit:Permit,key:string,transport:typeof fetch=fetch,onSemanticDigest?:(digest:string)=>void):EvaluationProvider {
   // No live educational dispatch until a new processing purpose is approved.
-  const rehearsal=transport!==fetch && (key==="offline" || key==="offline-only");
+  const external=transport===fetch;
+  const rehearsal=!external && (key==="offline" || key==="offline-only");
   return {permit,educationRehearsal:rehearsal,async request(input,signal,check,dispatched) {
+    if (hostedRuntime(process.env) || (external && (process.env.CI || process.env.NODE_ENV==="production"))) throw closed();
     if (input.education && (!rehearsal || !screened(input.education.question))) throw unavailable();
     if (input.semantic && (privateText(input.semantic.message) || (!rehearsal &&
         process.env.GUIDE_MESSAGE_APPROVAL!==privacyVersion))) throw unavailable();

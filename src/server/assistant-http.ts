@@ -14,7 +14,8 @@ import {CartError} from "@/services/cart";
 import {cookieName,trustedOrigin,validToken,verifyCsrf} from "./security/guest";
 import {readJson} from "./cart-http";
 import {browserGuide} from "./guide-browser";
-import {simulationEnabled} from "./config";
+import {hostedRuntime,simulationEnabled} from "./config";
+import {hostedStatus} from "./hosted-guide";
 import {database} from "./db/connection";
 
 const secure=process.env.NODE_ENV==="production";
@@ -28,12 +29,19 @@ function setCookie(response:NextResponse,token:string,expires:Date) {
 }
 type Action="status"|"redeem"|"end"|"reset"|"turn"|"decision"|"recovery";
 export async function assistantRequest(req:NextRequest,action:Action,id?:string) {
+  // No fallback to the loopback operator, fixture, guest DB or action handlers.
+  // Termination and receipt reads require verifiable hosted ownership first.
+  if (hostedRuntime(process.env)) {
+    if (action==="status" && !req.nextUrl.search) return ok(hostedStatus(req.headers.get("host")));
+    const {code,message,status}=unavailable();
+    return NextResponse.json({code,message},{status,headers});
+  }
   const requestId=randomUUID();
   try {
     if (req.nextUrl.search) throw new GuideError("QUERY",400,"Use the Guide panel.");
     const browser=await browserGuide(req.headers);
     if (!browser && !simulationEnabled()) {
-      if (action==="status") return ok({enabled:false});
+      if (action==="status") return ok({enabled:false,state:"disabled"});
       throw unavailable();
     }
     const db=database();

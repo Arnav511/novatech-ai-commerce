@@ -4,6 +4,7 @@ import type {Mutation} from "./cart";
 
 export const roles=z.enum(["owner","tester","judge"]);
 export type Role=z.infer<typeof roles>;
+export type GuideAccessState="disabled"|"invitation-required"|"consent-required"|"active"|"expired"|"temporarily-unavailable";
 export const lanes={owner:"evaluation",tester:"development",judge:"demo"} as const;
 export const limits={
   minute:4, daily:20, evaluation:80, network:12, global:100, message:1000,
