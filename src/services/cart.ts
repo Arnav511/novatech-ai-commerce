@@ -31,7 +31,7 @@ async function lockOwner(tx:Transaction,token:string):Promise<Owner|null> {
 
 export async function snapshot(tx:Transaction,owner:Owner):Promise<CartView> {
   const rows=await tx.select({
-    productId:products.id, name:products.name, category:categories.slug, sku:variants.sku,
+    productId:products.id, model:products.model, name:products.name, category:categories.slug, sku:variants.sku,
     price:variants.pricePaise, revision:variants.revision, stock:variants.stock,
     available:sql<boolean>`${products.status}='published' and ${variants.active} and ${categories.active}`,
     quantity:items.quantity, seen:items.seenPricePaise,
@@ -57,6 +57,18 @@ async function changeLine(tx:Transaction,owner:Owner,command:Exclude<Command,{ki
   const {sku,product,line,where}=await lockSelection(tx,owner,command.sku);
   if (command.kind!=="add" && !line) throw new CartError(404,"LINE","This item is no longer in your cart.");
   if (command.kind==="remove") {
+    await tx.delete(items).where(where);
+    return;
+  }
+  // G1–G3. A colour replacement is one versioned, manual set operation.
+  // Validate the destination and merged quantity before removing the source.
+  if (command.kind==="set" && command.replaceWith) {
+    const target=await lockSelection(tx,owner,command.replaceWith);
+    if (target.product.id!==product.id || target.sku.id===sku.id || line?.quantity!==command.quantity) {
+      throw new CartError(422,"OPTION","Select another colour of this product.",await snapshot(tx,owner));
+    }
+    await changeLine(tx,owner,{kind:"add",sku:command.replaceWith,quantity:line.quantity,
+      key:command.key,expected:command.expected,seenPrice:command.seenPrice,seenVariantRevision:command.seenVariantRevision});
     await tx.delete(items).where(where);
     return;
   }

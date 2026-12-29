@@ -10,7 +10,7 @@ import {guideTurn} from "@/services/assistant/guide";
 import {decide,lookupAddition} from "@/services/assistant/actions";
 import {contextSchema,decisionSchema,GuideError,type Decision,type GuideResult,type TurnBody} from "@/domain/assistant";
 import {simulatedFragment} from "@/domain/shopping-intent";
-import {activate,mini,schedule} from "@/services/assistant/campaign";
+import {activate,mini,offlineFixture,schedule} from "@/services/assistant/campaign";
 import * as meter from "@/services/assistant/meter";
 import type {Packet} from "@/domain/guide-semantics";
 import {simulatePacket,simulatedMeaning} from "@/services/assistant/simulated-language";
@@ -45,7 +45,7 @@ export async function withShopper<T>(run:(step:(e:Expected)=>Promise<Measured>,
   interpretPacket:(input:Packet)=>unknown=simulatePacket,educate?:(question:string)=>unknown) {
   await pool.query("truncate pg_temp.bucket,pg_temp.usage,pg_temp.hold,pg_temp.provider_campaign");
   const {rows:[row]}=await pool.query("insert into pg_temp.provider_campaign default values returning ledger_id");
-  const permit=await activate(db,{ledger:row.ledger_id,model:mini,version:schedule.version,fx:12000,funded:50000});
+  const permit=await activate(db,{[offlineFixture]:true,ledger:row.ledger_id,model:mini,version:schedule.version,fx:12000,funded:50000});
   const guests:Buffer[]=[],invites:string[]=[];
   async function join():Promise<Auth> {
     const guest=(await cart.bootstrap("")).token;

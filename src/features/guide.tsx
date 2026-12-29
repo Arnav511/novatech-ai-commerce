@@ -1,264 +1,219 @@
 "use client";
 
-import {useEffect,useRef,useState} from "react";
-import {ArrowUp,RotateCcw,Sparkles,X} from "lucide-react";
+import {useEffect,useLayoutEffect,useRef,useState} from "react";
+import {ArrowDown,ArrowUp,Compass,Eye,EyeOff,Maximize2,Minimize2,Minus,RotateCcw,Search,X} from "lucide-react";
+import {useStore} from "@/features/store";
 import {useCart} from "@/features/cart/cart";
-import {formatPrice} from "@/domain/discovery";
-import {bootstrap} from "@/features/cart/client";
-import {ProductCard} from "@/features/catalog/product-card";
-import type {GuideAccessState,GuideResult} from "@/domain/assistant";
-import type {CartView} from "@/domain/cart";
+import {Nova,type Pose} from "@/features/nova/character";
+import {Answer,Review,matchedAdvice} from "@/features/nova/answer";
+import {useConversation,type ConversationProps} from "@/features/nova/conversation";
 
-const money=(value:string)=>formatPrice(BigInt(value.replace(".","")));
-type Attempt={message:string;path:string;key:string;body:object};
-type Receipt={operationKey:string;text:string;cart:CartView};
-type Access={enabled:boolean;state?:GuideAccessState;mode?:"simulation"|"live"|"mock";expiresAt?:string;priorTurnId?:string|null;contextUntil?:string;summary?:GuideResult["summary"]};
-type Exchange={message:string;answer?:GuideResult};
-class Failure extends Error {
-  constructor(message:string,public status:number) {super(message);}
-}
-async function request<T>(path:string,method="GET",csrf="",body?:object,key:string=crypto.randomUUID()):Promise<T|undefined> {
-  const response=await fetch("/api/assistant/"+path,{method,signal:AbortSignal.timeout(14000),cache:"no-store",
-    headers:{"Content-Type":"application/json","X-Cart-CSRF":csrf,"Idempotency-Key":key},
-    body:body && JSON.stringify(body)});
-  if (!response.ok) throw new Failure((await response.json()).message,response.status);
-  return response.status===204?undefined:response.json();
-}
-function feedback(error:unknown) {
-  return error instanceof Failure?error.message:"Guide connection interrupted or timed out. Reopen the panel or use Explore.";
-}
+type Launcher=React.RefObject<HTMLElement|null>;
 
-// Q2. Keep only the client-generated operation UUID for this tab. Storage
-// can be disabled. In that case the open panel still has its original request.
-const storageKey="nova.guide.pending";
-function readPending() {
-  try {return sessionStorage.getItem(storageKey)??undefined;}
-  catch {return undefined;}
-}
-function remember(key:string) {
-  try {sessionStorage.setItem(storageKey,key);}
-  catch { /* Storage is optional. */ }
-}
-function forget(key?:string) {
-  try {if (key && readPending()===key) sessionStorage.removeItem(storageKey);}
-  catch { /* Storage is optional. */ }
-}
-
-type Inspection={turn:string;sku:string}|null;
-function RecommendationNote({advice}:{advice:NonNullable<GuideResult["advice"]>}) {
-  return <p><strong>Why this pick</strong> · {advice.reason}{advice.tradeoff && <> {advice.tradeoff}</>}</p>;
-}
-
-export function Guide({close,inspection,onInspect}:{close:()=>void;inspection:Inspection;onInspect:(value:Inspection)=>void}) {
-  const {syncGuide,cart,busy,unresolved}=useCart();
-  const [retry,setRetry]=useState<Attempt>();
-  const [recovery,setRecovery]=useState<string>();
-  const dialog=useRef<HTMLDialogElement>(null);
-  const feed=useRef<HTMLDivElement>(null);
-  const input=useRef<HTMLInputElement>(null);
-  const csrf=useRef("");
-  const [access,setAccess]=useState<Access>();
-  const [history,setHistory]=useState<Exchange[]>([]);
-  const [pending,setPending]=useState("Checking access…");
-  const [error,setError]=useState("");
-  const live=!!access?.expiresAt;
-  const external=access?.mode==="live" || access?.mode==="mock";
-  const [consent,setConsent]=useState(false);
+function useGuidePanel(expanded:boolean,close:()=>void,minimize:()=>void,launcherRef:Launcher) {
+  const ref=useRef<HTMLDialogElement>(null);
+  useLayoutEffect(()=>{
+    const panel=ref.current!;
+    const opener=launcherRef.current??document.activeElement;
+    const viewport=window.visualViewport;
+    const narrow=matchMedia("(max-width: 760px)");
+    function size() {
+      panel.style.setProperty("--visible-height",(viewport?.height??innerHeight)+"px");
+      panel.style.setProperty("--visible-top",(viewport?.offsetTop??0)+"px");
+    }
+    function present() {
+      const modal=expanded || narrow.matches || !!document.querySelector("dialog:modal:not(.guide)");
+      if(panel.open && panel.matches(":modal")===modal) return;
+      const focused=panel.contains(document.activeElement)?document.activeElement:null;
+      panel.close();
+      if(modal) panel.showModal();
+      else panel.show();
+      if(focused instanceof HTMLElement) focused.focus({preventScroll:true});
+      else panel.focus({preventScroll:true});
+    }
+    size();
+    present();
+    narrow.addEventListener("change",present);
+    viewport?.addEventListener("resize",size);
+    viewport?.addEventListener("scroll",size);
+    return ()=>{
+      narrow.removeEventListener("change",present);
+      viewport?.removeEventListener("resize",size);
+      viewport?.removeEventListener("scroll",size);
+      const inside=panel.contains(document.activeElement) || document.activeElement===document.body;
+      panel.close();
+      if(!inside) return;
+      const target=opener instanceof HTMLElement && opener.isConnected && opener.getClientRects().length?opener:
+        document.querySelector<HTMLElement>(".dock .ai, .inline-entry .ai");
+      target?.focus({preventScroll:true});
+    };
+  },[expanded,launcherRef]);
   useEffect(()=>{
-    const panel=dialog.current!;
-    panel.showModal();
-    let current=true;
-    async function check() {
-      const status=await request<Access>("session");
-      if (status?.expiresAt) {
-        const session=await bootstrap();
-        csrf.current=session.csrf;
-        if (current) syncGuide(session);
-      }
-      if (!current) return;
-      setAccess(status);
-      const key=readPending();
-      if (key && status?.expiresAt && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(key)) {
-        setRecovery(key);
-        setError("An earlier request was interrupted. Check for a committed addition before repeating it.");
-      } else if (key) {
-        if (status?.enabled) forget(key);
-        setError("The original request cannot be verified. Inspect your cart before repeating it.");
+    const panel=ref.current!;
+    function dismiss(event:KeyboardEvent) {
+      if(event.key==="Escape" && !event.isComposing && !panel.matches(":modal")) {
+        event.preventDefault();
+        close();
       }
     }
-    check().catch(e=>{if(current)setError(feedback(e));}).finally(()=>{if(current)setPending("");});
-    return ()=>{current=false;panel.close();};
-  },[syncGuide]);
-  useEffect(()=>{
-    if (!access?.expiresAt) return;
-    const expiry=Math.min(Date.parse(access.contextUntil??access.expiresAt),Date.parse(access.expiresAt));
-    const timer=setTimeout(()=>dialog.current?.close(),Math.max(0,expiry-Date.now()));
-    return ()=>clearTimeout(timer);
-  },[access]);
-  useEffect(()=>{
-    if (!pending) input.current?.focus({preventScroll:true});
-    const list=feed.current;
-    const last=list?.lastElementChild;
-    if (list && last instanceof HTMLElement) list.scrollTop=last.offsetTop-8;
-  },[pending,history]);
+    function outside(event:Event) {
+      if(panel.open && !panel.matches(":modal") && !panel.contains(event.target as Node)) minimize();
+    }
+    document.addEventListener("keydown",dismiss);
+    document.addEventListener("pointerdown",outside,true);
+    document.addEventListener("focusin",outside);
+    return ()=>{
+      document.removeEventListener("keydown",dismiss);
+      document.removeEventListener("pointerdown",outside,true);
+      document.removeEventListener("focusin",outside);
+    };
+  },[close,minimize]);
+  return ref;
+}
 
-  const proposal=history.at(-1)?.answer?.proposal;
-  const [expired,setExpired]=useState("");
-  useEffect(()=>{
-    if (!proposal) return;
-    const timer=setTimeout(()=>setExpired(proposal.id),Math.max(0,Date.parse(proposal.expiresAt)-Date.now()));
-    return ()=>clearTimeout(timer);
-  },[proposal]);
-  const reviewing=proposal && expired!==proposal.id;
-  const blocked=!!pending || busy || unresolved;
-
-  async function act(action:"submit"|"reset"|"end"|"confirm"|"cancel"|"retry") {
-    if (pending) return;
-    const message=input.current?.value.trim()??"";
-    if (action==="submit" && (!message || retry || recovery)) return;
-    setError("");
-    setPending(action==="submit" && live?"Checking the catalog…":action==="confirm"?"Confirming addition…":"Updating Guide…");
-    let attempt:Attempt|undefined;
-    try {
-      if (action==="reset" || action==="end") {
-        await request(action==="end"?"session":"context","DELETE",csrf.current,{});
-        forget(recovery??retry?.key);
-        setRecovery(undefined);
-        setHistory([]);
-        onInspect(null);
-        setRetry(undefined);
-        setConsent(false);
-        setAccess({enabled:true,mode:access?.mode,expiresAt:action==="end"?undefined:access?.expiresAt});
-      } else if (action==="retry" && recovery) {
-        const receipt=await request<Receipt>("recovery","POST",csrf.current,{operationKey:recovery},recovery);
-        if (!receipt || receipt.operationKey!==recovery) throw new Error();
-        syncGuide({csrf:csrf.current,cart:receipt.cart});
-        if (dialog.current?.open) forget(recovery);
-        setRecovery(undefined);
-        setError(receipt.text);
-      } else if (!live) {
-        const session=await bootstrap();
-        csrf.current=session.csrf;
-        syncGuide(session);
-        setAccess(await request<Access>("session","POST",csrf.current,external?{code:message,consent}:{code:message}));
-      } else {
-        if (action==="retry") attempt=retry;
-        else if (action==="submit") {
-          attempt={path:"turns",key:crypto.randomUUID(),message,
-            body:{message,priorTurnId:access?.priorTurnId??null,cartRevision:cart?.revision,
-              inspectedSku:inspection && inspection.turn===access?.priorTurnId?inspection.sku:undefined}};
-          onInspect(null);
-        } else if (proposal) {
-          attempt={path:"actions/"+proposal.id,key:crypto.randomUUID(),message:history.at(-1)!.message,
-            body:{decision:action,proof:proposal.proof,expected:proposal.expected,turnId:access?.priorTurnId}};
-        }
-        if (!attempt) return;
-        const next=action==="submit"?[...history.slice(-5),{message}]:history;
-        setHistory(next);
-        if (action==="submit" || action==="confirm") remember(attempt.key);
-        const answer=await request<GuideResult>(attempt.path,"POST",csrf.current,attempt.body,attempt.key);
-        if (!answer) throw new Error();
-        if (dialog.current?.open) forget(attempt.key);
-        if (answer.mutation) syncGuide({csrf:csrf.current,cart:answer.mutation.cart});
-        setHistory([...next.slice(0,-1),{message:attempt.message,answer}]);
-        setAccess({...access!,priorTurnId:answer.turnId,contextUntil:answer.expiresAt,summary:answer.summary??access?.summary});
-        setRetry(undefined);
-      }
-      if (input.current) input.current.value="";
-    } catch(e) {
-      // Sending a correction can already have invalidated the previous proof.
-      if (proposal && attempt?.path==="turns") setExpired(proposal.id);
-      if (attempt?.path==="turns") setAccess(current=>current && {...current,summary:undefined});
-      if (attempt && (!(e instanceof Failure) || e.status>=500)) {
-        setRetry(attempt);
-        const warning=readPending()!==attempt.key?" Keep the panel open to check this request.":"";
-        setError((e instanceof Failure?e.message:"Connection interrupted. Check the original request before repeating it.")+warning);
-        return;
-      }
-      forget(attempt?.key);
-      setRetry(undefined);
-      if (e instanceof Failure && e.status===401) {
-        forget(recovery);
-        setRecovery(undefined);
-        setConsent(false);
-        setAccess({enabled:true,mode:access?.mode});
-        setHistory([]);
-      } else if (proposal && attempt?.path.startsWith("actions/")) {
-        setHistory(history.slice(0,-1));
-      } else if (attempt && action==="submit") {
-        // Rejected messages remain editable. Avoid duplicating them in the feed on resubmission.
-        setHistory(history);
-      }
-      setError(feedback(e));
-    } finally {setPending("");}
+export function Guide(props:ConversationProps & {close:()=>void;launcherRef:Launcher}) {
+  const {hidden,hide,show,minimize}=useStore();
+  const {open}=useCart();
+  const [expanded,expand]=useState(false);
+  const dialog=useGuidePanel(expanded,props.close,()=>minimize("guide"),props.launcherRef);
+  const {act,history,latest,access,proposal,reviewing,blocked,pending,error,receipt,consent,setConsent,
+    live,external,text,compose,interrupted,reconnect,unresolved}=useConversation(props);
+  const input=useRef<HTMLInputElement>(null);
+  const feed=useRef<HTMLDivElement>(null);
+  const [away,setAway]=useState(false);
+  const pinned=useRef(false);
+  const following=useRef(true);
+  function suggest(value:string) {
+    if(!input.current || blocked) return;
+    compose(value);
+    input.current.focus({preventScroll:true});
   }
-  return <dialog className="glass guide" ref={dialog} aria-labelledby="guide-heading"
-    onClose={e=>{if (!e.currentTarget.open) close();}}>
+  function goLatest() {
+    const list=feed.current;
+    if(list) list.scrollTop=list.scrollHeight;
+    following.current=true;
+    setAway(false);
+  }
+  useLayoutEffect(()=>{
+    const list=feed.current;
+    if(!list || (!following.current && !reviewing && !interrupted && !receipt)) return;
+    const turn=list.querySelector<HTMLElement>(".nova-exchange:last-of-type");
+    pinned.current=!!(reviewing || pending || receipt || interrupted);
+    list.scrollTop=pinned.current?list.scrollHeight:turn?turn.offsetTop-8:0;
+  },[pending,history,reviewing,receipt,interrupted]);
+  useEffect(()=>{
+    const list=feed.current!;
+    const resize=new ResizeObserver(()=>{
+      // Keep both decisions in reach when the soft keyboard reduces the feed.
+      if(pinned.current) list.scrollTop=list.scrollHeight;
+      setAway(list.scrollHeight-list.clientHeight-list.scrollTop>65);
+    });
+    resize.observe(list);
+    return ()=>resize.disconnect();
+  },[]);
+  useEffect(()=>{
+    if(!pending && (live || matchMedia("(pointer:fine)").matches)) input.current?.focus({preventScroll:true});
+  },[pending,live]);
+  const state=access?.state;
+  const welcome=!history.length && !interrupted && !receipt && !error;
+  const pose:Pose=error || access?.enabled===false?"apology":pending?"thinking":reviewing?"confirm":
+    receipt || latest?.kind==="added" && latest.mutation?"success":latest?.products.length?"recommend":
+    latest?.kind==="matches"?"pointing":latest?"speaking":access?.priorTurnId?"idle":"welcome";
+  const note=matchedAdvice(latest);
+  const mode=access?.mode==="live"?"Live · OpenAI":access?.mode==="mock"?"Mock · offline":"Local simulation";
+  const action=(choice:Parameters<typeof act>[0])=>{following.current=true;void act(choice);};
+  return <dialog className="glass guide" data-expanded={expanded} ref={dialog} aria-label="Shopping Guide"
+    onCancel={event=>{event.preventDefault();event.stopPropagation();props.close();}}>
     <div className="guide-bar">
-      <h2 id="guide-heading"><Sparkles size={20}/> Shopping Guide</h2>
-      <button aria-label="Close Guide" onClick={()=>dialog.current?.close()}><X/></button>
-    </div>
-    {access?.enabled && <div className="guide-mode">
-      <span>{access.mode==="live"?"Live · OpenAI":access.mode==="mock"?"Mock · offline":"Local simulation"}</span>
-      {live && <><button disabled={!!pending} onClick={()=>act("reset")}><RotateCcw size={15}/>Reset</button>
-        <button disabled={!!pending} onClick={()=>act("end")}>End session</button></>}
-    </div>}
-    <div className="guide-feed" ref={feed}>
-      {access && !access.enabled && <div aria-live="polite">
-        <h3>{access.state==="temporarily-unavailable"?"Guide is temporarily unavailable":"Guide is currently disabled"}</h3>
-        <p>Explore and your cart are still available. Close the Guide to continue shopping.</p>
-      </div>}
-      {access?.enabled && !live && <div><h3>Invitation required</h3>
-        <p>{external?"Enter your private one-time code.":"Enter your one-time code for up to eight hours of access."} Explore and your cart are always available.</p></div>}
-      {live && !history.length && <div><h3>{access?.priorTurnId?"Continue your search":"What are you looking for?"}</h3>
-        <p>{access?.priorTurnId?"Your previous filters are still active. Reset to start fresh.":"Try “keyboards under ₹4,000”, then “wireless only”. You can also ask to see your cart."}</p></div>}
-      {live && access?.summary && (access.summary.filters || access.summary.results.length>0) &&
-        <details className="guide-context"><summary>Active search</summary>
-          {access.summary.filters && <p>{access.summary.filters}</p>}
-          {access.summary.results.length>0 && <ol>{access.summary.results.map(({name,option,selected},index)=>
-            <li key={index}>{name}{option?" · "+option:""}{selected?" (selected)":""}</li>)}</ol>}
-        </details>}
-      {history.map(({message,answer},index)=><div key={answer?.turnId??index}>
-        <p className="guide-mine">{message}</p>
-        {answer && <>{answer.products.length>0 && (!access?.summary || answer.turnId!==access.priorTurnId) &&
-            <small>Earlier results · check current requirements before choosing</small>}<p>{answer.text}</p>
-          {answer.products.map((product,position)=><div key={product.sku}>
-            {answer.advice?.sku===product.sku && <RecommendationNote advice={answer.advice}/>}
-            <span className="result-number">Result {answer.resultPosition??position+1}</span>
-            <ProductCard product={product} onInspect={()=>{
-              onInspect({turn:answer.turnId,sku:product.sku});
-              dialog.current?.close();
-            }}/>
-          </div>)}</>}
-      </div>)}
-    </div>
-    {proposal && (reviewing ? <section className="guide-review" aria-label="Review addition">
-      <h3>{proposal.name} <span>{proposal.option}</span></h3>
-      <div>{proposal.sku} · {proposal.stock} in stock</div>
-      <div>Add {proposal.quantity} × {money(proposal.unitPrice)}</div>
-      <strong>Line total ({proposal.resultingQuantity}) <span>{money(proposal.lineTotal)}</span></strong>
-      <small>Sending another message replaces this review. Expires at {new Date(proposal.expiresAt).toLocaleTimeString("en-IN")}</small>
-      <div className="guide-choices">
-        <button disabled={blocked || !!retry} onClick={()=>act("cancel")}>Cancel</button>
-        <button disabled={blocked || !!retry} onClick={()=>act("confirm")}>Confirm addition</button>
+      <div className="nova-title">
+        {!hidden && <Nova pose={pose}/>}
+        <div><h2>Nova</h2><span>{access?.enabled?mode:"Shopping Guide"}</span></div>
       </div>
-    </section> : <p role="status">This review is no longer active. Request a fresh review.</p>)}
-    {(retry || recovery) && <button className="guide-retry" disabled={blocked} onClick={()=>act("retry")}>Check original request</button>}
-    <div role="status" className="guide-status">{pending || error || history.at(-1)?.answer?.text && <span className="sr-only">
-      {history.at(-1)?.answer?.text} {history.at(-1)?.answer?.advice?.reason} {history.at(-1)?.answer?.advice?.tradeoff}
-    </span>}</div>
-    {access?.enabled && <>
-      {external && !live && <label className="guide-consent">
-        <input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)}/>
-        <span>{access.mode==="mock"?"Offline preview · ":""}I agree to external processing by OpenAI for this session. Your screened current message, active filters, product names, codes, prices, selections and pending quantity may be sent for counting and generation. Do not enter personal, payment or login details. Screening can miss them. Abuse monitoring logs may be retained for up to 30 days or longer for safety or legal reasons. Reset clears my shopping context.</span>
-      </label>}
-      <p className="guide-note">{access.mode==="live"?"Live sessions last up to one hour.":"Simulated locally. No external AI processing."} Avoid personal information. Filters expire after 30 minutes.</p>
-      {!retry && !recovery && <form onSubmit={e=>{e.preventDefault();void act("submit");}}>
-        <input key={String(live)} ref={input} aria-label={live?"Message Guide":"Invitation code"}
-          type={live?"text":"password"} autoComplete="off" required maxLength={live?1000:43}
-          placeholder={reviewing?"Change this selection…":live?"Describe what you need…":"One-time invitation code"} readOnly={!!pending}/>
-        <button disabled={blocked || (external && !live && !consent)} aria-label={live?"Send message":"Redeem invitation"}><ArrowUp/></button>
-      </form>}
-    </>}
+      <button title={hidden?"Show Nova":"Hide Nova"} aria-label={hidden?"Show Nova":"Hide Nova"} onClick={()=>hide(!hidden)}>
+        {hidden?<Eye/>:<EyeOff/>}
+      </button>
+      <button title={expanded?"Compact view":"Expanded view"} aria-label={expanded?"Collapse Guide":"Expand Guide"} onClick={()=>expand(!expanded)}>
+        {expanded?<Minimize2/>:<Maximize2/>}
+      </button>
+      <button aria-label="Minimize Guide" title="Minimize" onClick={()=>minimize("guide")}><Minus/></button>
+      <button aria-label="Close Guide" title="Close" onClick={props.close}><X/></button>
+    </div>
+    <div className="guide-mode">
+      <button onClick={()=>show("search")}><Search/>Explore</button>
+      <button onClick={()=>show("tour")}><Compass/>Take a tour</button>
+      {live && <><button disabled={!!pending} onClick={()=>action("reset")}><RotateCcw/>Reset</button>
+        <button disabled={!!pending} onClick={()=>action("end")}>End session</button></>}
+    </div>
+    <div className="nova-scroll">
+      <div className="guide-feed" ref={feed} role="region" aria-label="Conversation" tabIndex={0} onScroll={event=>{
+        const list=event.currentTarget;
+        const far=list.scrollHeight-list.clientHeight-list.scrollTop>65;
+        following.current=!far;
+        setAway(far);
+      }}>
+        {access && (!live || welcome) && <div className="nova-welcome" aria-live="polite">
+          <h3>{live?access.priorTurnId?"Continue your search":"What are you looking for?":
+            !access.enabled?state==="temporarily-unavailable"?"Guide is temporarily unavailable":"Guide is currently disabled":
+            state==="expired"?"Session expired":state==="consent-required"?"Processing consent":"Invitation required"}</h3>
+          {live?<p>{access.priorTurnId?"Your previous filters are active. Reset to start fresh.":
+            "Tell me what you’ll use your gear for and how much you’d like to spend."}</p>:
+          <><p>{access.enabled?external?"Enter your private one-time code.":"Enter your one-time code for up to eight hours of access.":
+            "Explore and your cart are still available. Close the Guide to continue shopping."}</p>
+            <p>On a shared device, clear your cart and end your session. This browser keeps a cart cookie for 30 days.</p></>}
+          {!access.enabled && <button className="control" onClick={props.close}>Continue shopping</button>}
+        </div>}
+        {external && !live && access?.enabled && <label className="guide-consent">
+          <input type="checkbox" name="consent" checked={consent} onChange={e=>setConsent(e.target.checked)}/>
+          <span>{access.mode==="mock"?"Offline preview · ":""}I agree to external processing by OpenAI for this session. Your screened current message, active filters, product names, codes, prices, selections and pending quantity may be sent for counting and generation. Do not enter personal, payment or login details. Screening can miss them. Abuse monitoring logs may be retained for up to 30 days or longer for safety or legal reasons. Reset clears my shopping context.</span>
+        </label>}
+        {live && welcome && <div className="guide-prompts">
+          {["Keyboards under ₹4,000","Mice for gaming","Headphones with a mic","Show my cart"].map(value=>
+            <button key={value} onClick={()=>suggest(value)}>{value}<ArrowUp/></button>)}
+        </div>}
+        {live && access?.summary && (access.summary.filters || access.summary.results.length>0) &&
+          <details className="guide-context"><summary>Active search</summary>
+            {access.summary.filters && <p>{access.summary.filters}</p>}
+            <ol>{access.summary.results.map(({name,option,selected},index)=>
+              <li key={index}>{name}{option?" · "+option:""}{selected?" (selected)":""}</li>)}</ol>
+          </details>}
+        {history.map(({message,answer},index)=><section className="nova-exchange" key={answer?.turnId??index}>
+          <p className="guide-mine"><span className="sr-only">You · </span>{message}</p>
+          {answer && <Answer answer={answer} active={answer===latest && !interrupted && !pending}
+            suggest={suggest} inspect={sku=>{
+              if(answer===latest) props.onInspect({turn:answer.turnId,sku});
+              minimize("guide");
+            }}/>}
+        </section>)}
+        {proposal && !pending && !interrupted && (reviewing?
+          <Review proposal={proposal} blocked={blocked} decide={action}/>:
+          <p className="nova-retired">This review is no longer active. Request a fresh review.</p>)}
+        {receipt && <p className="nova-receipt">{receipt}</p>}
+        {(interrupted || receipt || unresolved) && <div className="guide-choices">
+          {interrupted && <button disabled={blocked} onClick={()=>action("retry")}>Check original request</button>}
+          <button onClick={()=>{props.close();open();}}>View cart</button>
+        </div>}
+      </div>
+
+    </div>
+    <div className="guide-base">
+      {away && <button className="nova-latest" onClick={goLatest} aria-label="Scroll to latest"><ArrowDown/>Latest</button>}
+      <div role="status" aria-atomic="true" className="guide-status">
+        {pending?<><i aria-hidden="true"/>{pending}</>:error || (unresolved?"Check your pending cart change first.":null) ||
+          <span className="sr-only">{receipt || latest?.text} {note?.reason} {note?.tradeoff}
+            {reviewing && proposal && `Review ${proposal.quantity} × ${proposal.name}, ${proposal.option}, ${proposal.sku}. Line total INR ${proposal.lineTotal}.`}
+          </span>}
+      </div>
+      {!access && !pending && <button className="control" onClick={reconnect}>Reconnect</button>}
+      {access?.enabled && !interrupted && <>
+        <form onSubmit={event=>{event.preventDefault();action("submit");}}>
+          <input key={String(live)} name={live?"message":"invitation"} value={text} onChange={e=>compose(e.target.value)}
+            ref={input} aria-label={live?"Message Guide":"Invitation code"} type={live?"text":"password"} autoComplete="off"
+            enterKeyHint="send" required maxLength={live?1000:43} placeholder={reviewing?"Change this selection…":live?"Ask Nova about your setup…":"One-time invitation code"}
+            readOnly={!!pending}/>
+          <button disabled={blocked || (external && !live && !consent)} aria-label={live?"Send message":"Redeem invitation"}><ArrowUp/></button>
+        </form>
+        <p className="guide-note">{access.mode==="live"?"Live sessions last up to one hour.":"No external AI processing."} Avoid personal information. Filters expire after 30 minutes.</p>
+      </>}
+    </div>
   </dialog>;
 }

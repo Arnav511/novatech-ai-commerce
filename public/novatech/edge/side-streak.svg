@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 160" fill="none">
+ <defs>
+  <radialGradient id="halo">
+   <stop stop-color="#ffbdfd" stop-opacity=".88"/>
+   <stop offset=".09" stop-color="#fd77ff" stop-opacity=".71"/>
+   <stop offset=".28" stop-color="#bb30ff" stop-opacity=".44"/>
+   <stop offset=".64" stop-color="#8632ff" stop-opacity=".2"/>
+   <stop offset="1" stop-color="#551dfa" stop-opacity="0"/>
+  </radialGradient>
+  <linearGradient id="wave">
+   <stop stop-color="#ac58ff" stop-opacity=".6"/>
+   <stop offset=".16" stop-color="#ed88ff"/>
+   <stop offset=".28" stop-color="#fff4ff"/>
+   <stop offset=".34" stop-color="#f596ff"/>
+   <stop offset=".53" stop-color="#c746ff" stop-opacity=".63"/>
+   <stop offset=".75" stop-color="#7442ff" stop-opacity=".21"/>
+   <stop offset="1" stop-color="#496aff" stop-opacity="0"/>
+  </linearGradient>
+  <linearGradient id="jet">
+   <stop stop-color="#8353ff" stop-opacity=".08"/>
+   <stop offset=".35" stop-color="#bd73ff" stop-opacity=".69"/>
+   <stop offset=".5" stop-color="#e9ccff"/>
+   <stop offset=".68" stop-color="#fa68ff" stop-opacity=".51"/>
+   <stop offset="1" stop-color="#8124ff" stop-opacity="0"/>
+  </linearGradient>
+  <path id="arc" d="M-30 29Q70 42 191 83T799 125"/>
+ </defs>
+ <ellipse cx="158" cy="73" rx="345" ry="75" transform="rotate(6 158 73)" fill="url(#halo)" opacity=".6"/>
+ <ellipse cx="190" cy="82" rx="252" ry="36" transform="rotate(12 190 82)" fill="url(#halo)"/>
+ <g stroke="url(#wave)">
+  <use href="#arc" stroke-width="27" opacity=".075"/>
+  <use href="#arc" stroke-width="13" opacity=".14"/>
+  <use href="#arc" stroke-width="6" opacity=".35"/>
+  <use href="#arc" stroke-width="2.4"/>
+ </g>
+ <path d="M-18 4Q65 27 181 80Q126 53 -18 20Z" fill="url(#jet)" opacity=".5"/>
+ <path d="M-14 63Q52 58 190 83Q300 103 485 119Q329 110 191 86Q50 65 -14 67Z" fill="url(#wave)"/>
+ <path d="M-32 107Q93 98 197 114T668 143Q308 136 198 116T-32 112Z" fill="url(#jet)" opacity=".76"/>
+ <path d="M-8 48Q66 43 225 90L110 57Z" fill="url(#jet)" opacity=".2"/>
+ <path d="M54 86L180 81 137 48 189 79 196 56 193 81 326 94 195 86 226 106 190 87 185 104 184 86Z" fill="url(#jet)" opacity=".84"/>
+ <ellipse cx="189" cy="83" rx="28" ry="4" fill="#fff9ff" transform="rotate(16 189 83)" opacity=".86"/>
+</svg>

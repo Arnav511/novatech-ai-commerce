@@ -11,7 +11,7 @@ import {sql} from "drizzle-orm";
 import {connect} from "@/server/db/connection";
 import {campaign} from "@/server/db/schema";
 import {createInvite} from "@/services/assistant/access";
-import {activate,disable,mini,schedule} from "@/services/assistant/campaign";
+import {activate,disable,mini,offlineFixture,schedule} from "@/services/assistant/campaign";
 
 // Only the local release fixture is reachable from this helper.
 async function main(){
@@ -65,7 +65,7 @@ async function main(){
     await db.insert(campaign).values({singleton:true}).onConflictDoNothing();
     const [row]=await db.select().from(campaign);
     await disable(db);
-    const permit=await activate(db,{ledger:row.ledgerId,model:mini,fx:12000,funded:50000,version:schedule.version});
+    const permit=await activate(db,{[offlineFixture]:true,ledger:row.ledgerId,model:mini,fx:12000,funded:50000,version:schedule.version});
     const invites=phase?await Promise.all(scripts(phase).map((_,i)=>createInvite(db,"tester",1,key(i,"code")))):
       [await createInvite(db,"tester",1,process.env.PW_HTTP_INVITE)];
     const invite=invites[0];

@@ -4,7 +4,9 @@ import AxeBuilder from "@axe-core/playwright";
 test("P4 S1–S5 G1–G3 Q3 Q5 a closed Guide leaves discovery and cart edits usable",async({page})=>{
   await page.goto("/");
   await expect(page.getByRole("heading",{name:"Featured Products"})).toBeVisible();
-  const guide=page.getByRole("button",{name:"Guide",exact:true});
+  const guide=page.getByRole("button",{name:"AI Guide",exact:true});
+  const pending=crypto.randomUUID();
+  await page.evaluate(key=>sessionStorage.setItem("nova.guide.pending",key),pending);
   await guide.press("Enter");
   const panel=page.getByRole("dialog",{name:"Shopping Guide"});
   await expect(panel.getByRole("heading",{name:/Guide is .*disabled/})).toBeVisible();
@@ -21,6 +23,7 @@ test("P4 S1–S5 G1–G3 Q3 Q5 a closed Guide leaves discovery and cart edits us
   await guide.click();
   await expect(panel.getByRole("heading",{name:/temporarily unavailable/})).toBeVisible();
   await expect(panel.getByRole("button",{name:"Redeem invitation"})).toHaveCount(0);
+  expect(await page.evaluate(()=>sessionStorage.getItem("nova.guide.pending"))).toBe(pending);
   await page.keyboard.press("Escape");
   await page.goto("/products?category=keyboards&q=Orbit");
   await page.getByRole("link",{name:"Inspect Orbit 75"}).click();

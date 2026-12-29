@@ -1,4 +1,5 @@
 import {execFileSync} from "node:child_process";
+import {randomUUID} from "node:crypto";
 import {test,expect} from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import type {GuideResult} from "@/domain/assistant";
@@ -8,7 +9,7 @@ function fixture(command:"next-minute"|"stop") {
     "tests/guide-http/control.ts",command]);
 }
 
-test("A1 A2 A4 Q2 verified reasons, changed priorities, value, recovery and cart isolation",async({page,browser})=>{
+test("A1 A2 A4 Q2 verified reasons, changed priorities, value, recovery and cart isolation",async({page,browser,baseURL})=>{
   test.setTimeout(120000);
   await page.goto("/products");
   await page.getByRole("button",{name:"Guide",exact:true}).click();
@@ -40,9 +41,19 @@ test("A1 A2 A4 Q2 verified reasons, changed priorities, value, recovery and cart
   const note=panel.locator("p").filter({hasText:"Why this pick"}).last();
   const initial=await ask("Gaming mice up to 6000");
   expect(initial.products.map(x=>x.sku)).toEqual(["MS-SWIFT","MS-AIM"]);
+  expect(initial.products[0]).toMatchObject({model:"M60",colour:"black"});
+  expect(initial.products[1]).toMatchObject({model:"M103",colour:"white"});
+  for(const product of initial.products) expect(product).not.toHaveProperty("evidence");
+  const cards=panel.locator(".nova-answer").last().getByRole("article");
+  await expect(cards.first().getByRole("img",{name:"Swift 60 in black"})).toBeVisible();
+  await expect(cards.last().getByRole("img",{name:"Aim 54 in white"})).toBeVisible();
+  await expect(cards.last().locator(".nova-advice")).toHaveCount(0);
   await expect(note).toContainText(/Swift 60.*gaming.*costs less/);
   const preference=await ask("I prefer lighter mice.");
   expect(preference.advice?.sku).toBe("MS-AIM");
+  await expect(cards.first()).toContainText("MS-AIM");
+  await expect(cards.first().locator(".nova-advice")).toContainText("Trade-off");
+  await expect(cards.last().locator(".nova-advice")).toHaveCount(0);
   await expect(note).toContainText(/Aim 54.*54 g.*₹3,600.00/);
   expect((await ask("Is the expensive one worth it?")).text).toContain("6 g lighter");
   expect((await ask("What is the DPI of the second mouse?")).text).toContain("DPI 16000");
@@ -84,7 +95,11 @@ test("A1 A2 A4 Q2 verified reasons, changed priorities, value, recovery and cart
   fixture("next-minute");
   await panel.getByRole("link",{name:"Inspect Classroom Talk"}).last().focus();
   await input.fill("Review two of the second result");
+  const pendingReview=page.waitForResponse(r=>r.url().endsWith("/api/assistant/turns"));
   await input.press("Enter");
+  const issued=await pendingReview;
+  const {proposal,turnId}:GuideResult=await issued.json();
+  if(!proposal) throw new Error("Missing server review");
   const review=panel.getByRole("region",{name:"Review addition"});
   await expect(review).toContainText("HP-TALK");
   await expect(review).toContainText("₹3,198.00");
@@ -93,6 +108,16 @@ test("A1 A2 A4 Q2 verified reasons, changed priorities, value, recovery and cart
   expect(lesson.text).toContain("General guidance");
   await expect(review).toHaveCount(0);
   await expect(panel.getByRole("button",{name:"Confirm addition"})).toHaveCount(0);
+  await expect(panel.locator(".nova-answer").last().getByRole("article")).toHaveCount(0);
+  expect((await panel.locator(".nova-answer").last().innerText()).match(/General guidance/g)).toHaveLength(1);
+  // A4. Even an original, well-formed decision must fail after the lesson.
+  const stale=await page.request.post("/api/assistant/actions/"+proposal.id,{
+    headers:{Origin:baseURL!,"X-Cart-CSRF":issued.request().headers()["x-cart-csrf"],"Idempotency-Key":randomUUID()},
+    data:{turnId,proof:proposal.proof,expected:proposal.expected,decision:"confirm"},
+  });
+  expect(stale.status()).toBe(409);
+  expect((await stale.json()).code).toBe("STALE");
+  expect(await (await page.request.get("/api/cart")).json()).toMatchObject({revision:"0",lines:[],count:0});
   await expect(panel.getByRole("link",{name:"Inspect Classroom Talk"}).last()).toBeVisible();
   expect(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
   const {violations}=await new AxeBuilder({page}).analyze();
@@ -105,6 +130,8 @@ test("A1 A2 A4 Q2 verified reasons, changed priorities, value, recovery and cart
   await other.close();
   fixture("stop");
   await panel.getByRole("button",{name:"Close Guide"}).click();
+  // S1. The premium listing exposes 12 of 30 products on the first page.
+  await page.locator(".scopes").getByRole("link",{name:"Keyboards"}).click();
   await page.getByRole("link",{name:"Inspect Signal 75"}).click();
   await expect(page.getByRole("dialog").getByRole("heading",{name:"Signal 75"})).toBeVisible();
 });

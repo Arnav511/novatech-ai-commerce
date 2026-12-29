@@ -110,6 +110,7 @@ export async function eligible(db:Database,input:Search,sku?:string,limit:number
       }
       const connectivity=facts.find(f=>f.code==="connections")?.value;
       options.push({id:p.id,variantId:v.id,name:p.name,category:p.category,categoryName:p.categoryName,sku:v.sku,
+        model:detail.model,colour:facts.find(f=>f.code==="color" && f.value.state==="known")?.value.textValue,
         connections:connectivity?.state==="known"?values(connectivity):[],
         stock:v.stock,revision:String(v.revision),factIds:facts.map(f=>f.value.id),
         evidence:{checks,specs,uses:detail.useCases},

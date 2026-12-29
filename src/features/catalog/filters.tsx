@@ -1,3 +1,4 @@
+import { PriceRange } from "@/features/catalog/price-range";
 import Link from "next/link";
 import { browseHref, facetRules, labels, purposeNames } from "@/domain/discovery";
 
@@ -17,20 +18,21 @@ export function Filters({params}:{params:URLSearchParams}) {
     <HiddenFields params={params} except={["stock","purpose","minPrice","maxPrice",...[...params.keys()].filter(k=>k.startsWith("f."))]}/>
     <label>Shop by purpose<select name="purpose" defaultValue={params.get("purpose")??""}><option value="">All purposes</option>
       {Object.entries(purposeNames).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
-    <fieldset><legend>Price in INR</legend><div className="bounds">{["minPrice","maxPrice"].map((k,i)=>
-      <label key={k}>{i?"Maximum":"Minimum"}<input name={k} inputMode="decimal" defaultValue={params.get(k)??""}/></label>)}</div></fieldset>
+    <PriceRange from={params.get("minPrice")??""} to={params.get("maxPrice")??""}/>
     <label>Availability<select name="stock" defaultValue={params.get("stock")??""}>
       <option value="">Any availability</option><option value="available">In stock</option><option value="sold-out">Sold out</option></select></label>
     {Object.entries(rules).map(([code,rule])=>{
       const name="f."+code;
       const choices=rule.kind==="boolean"?["true","false"]:rule.values;
-      return <fieldset key={code}><legend>{labels[code]??code}</legend>
+      return <details className="facet" open key={code}><summary>{labels[code]??code}</summary>
+        <fieldset><legend className="sr-only">{labels[code]??code}</legend>
         {choices ? <div className="choices">{choices.map(v=><label key={v}><input type="checkbox" name={name}
           value={v} defaultChecked={params.getAll(name).includes(v)}/>{v==="true"?"Yes":v==="false"?"No":v}</label>)}</div>
           : <input aria-label={labels[code]} name={name} type="number" min={rule.min??0} step="1" defaultValue={params.get(name)??""}/>}
-      </fieldset>;
+      </fieldset></details>;
     })}
-    <button className="control apply">Apply filters</button>
+    <div className="filter-actions"><button className="control apply">Apply filters</button>
+    <Link className="control" href={browseHref(new URLSearchParams([...params].filter(([key])=>["q","category","sort"].includes(key))))}>Reset filters</Link></div>
   </form>;
 }
 export function ActiveFilters({params}:{params:URLSearchParams}) {

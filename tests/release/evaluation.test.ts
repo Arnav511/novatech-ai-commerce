@@ -3,7 +3,7 @@ import {randomBytes} from "node:crypto";
 import {connect,localTarget} from "@/server/db/connection";
 import {Pool} from "pg";
 import {drizzle} from "drizzle-orm/node-postgres";
-import {activate,disable,mini,schedule} from "@/services/assistant/campaign";
+import {activate,disable,mini,offlineFixture,schedule} from "@/services/assistant/campaign";
 import {responsesAdapter} from "@/services/assistant/responses";
 import {completed,counted,fn,message} from "../responses-fixture";
 import {evaluate,report} from "./runner";
@@ -87,7 +87,7 @@ test("Q6 mocked HTTP smoke through the release coordinator, quotas, journal and 
     for (const table of ["usage","bucket","hold","provider_campaign","evaluation_case"])
       await pool.query("create temp table "+table+" (like public."+table+" including all)");
     const {rows:[row]}=await pool.query("insert into provider_campaign default values returning ledger_id");
-    const permit=await activate(isolated,{ledger:row.ledger_id,model:mini,version:schedule.version,fx:12000,funded:25000});
+    const permit=await activate(isolated,{[offlineFixture]:true,ledger:row.ledger_id,model:mini,version:schedule.version,fx:12000,funded:25000});
     const mock=vi.fn<typeof fetch>(async(url,init)=>{
       if (String(url).endsWith("input_tokens")) return counted();
       const items=JSON.parse(String(init?.body)).input;

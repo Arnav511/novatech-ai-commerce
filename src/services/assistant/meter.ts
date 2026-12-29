@@ -63,8 +63,10 @@ export function bootstrapLimit(tx:Tx,now:number,network:string) {
   return allocate(tx,now,[["bootstrap",network,"minute",60n]],1n,false);
 }
 
+// Q5. Give each offline simulator process a finite fixture lifetime. Paid
+// reservations always use the independent, dated campaign policy below.
 export const syntheticRates={
-  model:"simulation-v1",version:"fixture-1",validUntil:Date.parse("2027-01-01T00:00:00+05:30"),
+  model:"simulation-v1",version:"fixture-1",validUntil:Date.now()+day,
   input:100n,output:500n,
 };
 export type Rates=typeof syntheticRates;

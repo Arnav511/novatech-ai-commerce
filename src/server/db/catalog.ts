@@ -67,7 +67,10 @@ export function catalog(db: Database) {
           and d.filterable and d.code=${code} and f.state='known'
           and (${sql.join(alternatives,sql` or `)}))`);
       }
-      const rows = await db.select({id:products.id,name:products.name,synthetic:products.synthetic,
+      const rows = await db.select({id:products.id,name:products.name,model:products.model,
+        colour:sql<string|null>`(select f.text_value from fact f join definition d on d.id=f.definition_id
+          where f.variant_id=${variants.id} and d.code='color' and f.state='known' limit 1)`,
+        synthetic:products.synthetic,
         category:categories.slug,categoryName:categories.name,description:products.description,
         summary:sql<string | null>`(select string_agg(coalesce(f.text_value, array_to_string(f.set_value, ' / '),
           f.number_value::text || coalesce(' ' || d.unit, '')), ' · ' order by d.code)
@@ -82,11 +85,14 @@ export function catalog(db: Database) {
           eq(media.position,0),eq(media.approved,true)))
         .where(and(...predicates)).orderBy(asc(sql`${variants.stock} = 0`),variants.pricePaise,variants.sku);
       // The first qualifying row is the lowest available match. Keep the rest for inspection.
-      const cards = new Map<string, typeof rows[number] & {matchingSkus:string[]}>();
+      const cards = new Map<string, typeof rows[number] & {matchingSkus:string[];from:boolean}>();
       for (const row of rows) {
         const card = cards.get(row.id);
-        if (card) card.matchingSkus.push(row.sku);
-        else cards.set(row.id,{...row, matchingSkus:[row.sku]});
+        if (card) {
+          card.matchingSkus.push(row.sku);
+          if (row.stock>0 && row.pricePaise!==card.pricePaise) card.from=true;
+        }
+        else cards.set(row.id,{...row, from:false, matchingSkus:[row.sku]});
       }
       const phrase = q?.trim().toLowerCase();
       const rank = (name:string) => name.toLowerCase() === phrase ? 2

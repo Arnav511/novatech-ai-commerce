@@ -1,0 +1,185 @@
+/* M7.1 · S1, Q3. The first scene is fully visible at first paint. */
+:root {
+  --press-time: 105ms;
+  --hover-time: 220ms;
+  --panel-time: 280ms;
+  --scene-time: 560ms;
+  --ease-out: cubic-bezier(.23,1,.32,1);
+  --ease-travel: cubic-bezier(.32,.72,0,1);
+  --ease-blend: cubic-bezier(.33,0,.25,1);
+  --press: var(--press-time) var(--ease-out);
+  --hover: var(--hover-time) var(--ease-out);
+  --panel: var(--panel-time) var(--ease-travel);
+  --scene: var(--scene-time) var(--ease-travel);
+  --pressed-scale: .965;
+}
+
+.scene-copy {display:grid}
+.scene-lines {grid-area:1/1;min-width:0}
+.scene-lines[aria-hidden=true] {pointer-events:none;user-select:none;opacity:0}
+.hero .hero-title {font-weight:700}
+.scene-error {
+  position:absolute;top:0;left:50%;transform:translateX(-50%);z-index:1;
+  padding:4px 12px;background:var(--night);border-radius:15px;font-size:12px;
+}
+.switches {position:relative;isolation:isolate}
+.scene-light {
+  position:absolute;top:0;left:0;width:100px;height:100%;border-radius:99px;
+  z-index:-1;pointer-events:none;transform-origin:left center;
+}
+.switches:not([data-measured]) .scene-light {visibility:hidden}
+.switches[data-measured] [aria-pressed=true] {
+  border-color:#ceebff;background:transparent;box-shadow:none;
+}
+.switches button[aria-busy=true] {border-color:var(--cyan);cursor:progress}
+.platform-flare {
+  left:1%;width:98%;height:27%;bottom:-3%;opacity:0;
+  background:radial-gradient(ellipse,#fbdcffab,#6cbeff5c 42%,transparent 71%);
+  pointer-events:none;
+}
+@media (prefers-reduced-motion:no-preference) {
+  html:not([data-no-motion]) {
+    .intro[data-instant=false] {
+      .scene-light {transition:transform 380ms var(--ease-travel)}
+      .scene-lines {transition:opacity 240ms ease-out 50ms,translate 435ms var(--ease-travel) 45ms}
+      .scene-lines[aria-hidden=true] {
+        translate:0 -5px;transition:opacity 130ms ease-out,translate 210ms ease-out;
+      }
+    }
+    .nt-showcase[data-instant=false] {
+      .nt-showcase-products,.nt-showcase-deck,.nt-showcase-shadow {
+        transition:opacity 405ms var(--ease-blend),transform var(--scene);
+      }
+      .nt-showcase-products {transform-origin:50% 86%}
+      .nt-showcase-products[aria-hidden=true] {
+        transform:translate3d(4%,1%,0) scale(.955);
+      }
+      .nt-showcase-products[aria-hidden=true][data-side=left] {
+        transform:translate3d(-4%,1%,0) scale(.955);
+      }
+      .platform-flare {animation:platform-light var(--scene-time) ease-out}
+    }
+  }
+}
+@keyframes platform-light {
+  from {transform:scaleX(.55)}
+  38% {opacity:.85}
+  to {opacity:0;transform:scaleX(1.07)}
+}
+
+/* Pointer depth is additive to the original skew and counter-skew. */
+@media (hover:hover) and (pointer:fine) and (min-width:761px) and (prefers-reduced-motion:no-preference) {
+  html:not([data-no-motion]) {
+    .hero[data-depth] {
+      .nt-showcase {translate:calc(var(--depth-x)*4px) calc(var(--depth-y)*1.7px)}
+      .nt-showcase-products img {translate:calc(var(--depth-x)*3.5px) calc(var(--depth-y)*1px)}
+      .nova img {translate:calc(var(--depth-x)*-4px) calc(var(--depth-y)*-2px)}
+    }
+    .home :is(.tile,.purpose,.product-rail article)[data-depth] {
+      rotate:calc(-1*var(--depth-y)) var(--depth-x) 0 calc(hypot(var(--depth-x),var(--depth-y))*1.6deg);
+      translate:0 calc(var(--lift)*-3px);
+    }
+    .home :is(.tile,.purpose,.product-rail article)[data-depth]::before {
+      background-position:calc(50% - var(--depth-x)*34%) 0;
+    }
+    .tile[data-depth] {
+      :is(img,.hub) {
+        translate:calc(var(--depth-x)*4px) calc(var(--lift)*-4px + var(--depth-y)*2px);
+      }
+      &::after {translate:0 calc(var(--lift)*1.5px)}
+    }
+    .purpose[data-depth] {
+      img {
+        scale:calc(1 + var(--lift)*.044);
+        translate:calc(var(--depth-x)*-5px) calc(var(--depth-y)*-2px);
+      }
+      svg:last-child {translate:calc(var(--lift)*2px) 0}
+    }
+    .product-rail article[data-depth] .product-media {
+      img {translate:calc(var(--depth-x)*4px) calc(var(--lift)*-7px + var(--depth-y)*1.5px)}
+      &::after {scale:calc(1 + var(--lift)*.035) 1}
+    }
+  }
+}
+
+/* The surface catches a narrow reflection. Text stays above it. */
+.home :is(.tiles,.bento,.product-rail) {perspective:1500px}
+.home :is(.tile,.purpose,.product-rail article)::before {
+  content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;opacity:0;
+  background:linear-gradient(114deg,transparent 8%,#d8fcff33 36%,transparent 58%) center/180% 100%;
+  box-shadow:inset 0 1px 0 white,inset 0 0 13px #70deff88;transition:opacity var(--hover);
+}
+.home .purpose::before {z-index:1;mask-image:linear-gradient(black 5%,transparent 74%)}
+.home .purpose>div {z-index:2}
+.home .product-media::before {
+  inset:62% 0 -2%;display:block;transform:none;border:none;
+  opacity:0;background:radial-gradient(ellipse,#77eaff6b,transparent 68%);
+  transition:opacity var(--hover);
+}
+.home :is(.tile,.purpose,.product-rail article) {transition:border-color var(--hover),scale var(--press)}
+.home :is(.tile,.purpose,.product-rail article):is(:focus-visible,:focus-within) {border-color:white}
+@media (hover:hover) and (pointer:fine) {
+  .home :is(.tile,.purpose,.product-rail article):hover {border-color:white}
+  .home :is(.tile,.purpose,.product-rail article):hover::before,
+  .home .product-rail article:hover .product-media::before {opacity:1}
+  .tile:hover::after {opacity:1}
+}
+[data-no-glow] .platform-flare {display:none}
+[data-no-glow] .home :is(.tile,.purpose,.product-rail article,.product-media)::before {display:none}
+
+/* Controls react immediately. Neither focus nor activation waits for motion. */
+:is(header nav,.switches,.entry) :is(button,a),.nova,.cart-action,.featured .section-line a {
+  touch-action:manipulation;
+  transition:color var(--hover),border-color var(--hover),background-color var(--hover),scale var(--press);
+}
+.home .cart-action:active:not(:disabled) {transform:none}
+.switches button {white-space:nowrap}
+.entry .ai,.entry {isolation:isolate}
+.entry .ai {position:relative}
+.inline-entry::before,.entry .ai::before {
+  content:"";position:absolute;pointer-events:none;inset:0;border-radius:inherit;opacity:0;
+  box-shadow:inset 0 0 1px 1px #e5ffff,inset 0 0 14px #52ddff7a;
+  transition:opacity var(--hover);
+}
+.entry .ai::before {background:linear-gradient(105deg,#a6feff55,transparent 45%,#ffc1f74d)}
+.inline-entry:focus-within::before,.entry .ai:focus-visible::before {opacity:1}
+.inline-entry:focus-within {outline-offset:4px}
+@media (hover:hover) and (pointer:fine) {
+  .inline-entry:hover::before,.entry .ai:hover::before {opacity:1}
+  .switches button:hover {border-color:var(--cyan)}
+  .home .quick-cart button:hover {background-color:#284783}
+  .actions button:hover,.entry .submit:hover {color:var(--cyan)}
+}
+@media (prefers-reduced-motion:no-preference) {
+  html:not([data-no-motion]) {
+    :is(header nav,.switches,.entry) :is(button:enabled,a):active,.home .cart-action:enabled:active,
+    .home :is(.tile,.purpose):active,.nova:active {
+      translate:none;scale:var(--pressed-scale);
+    }
+    .actions button>svg,.shop>span svg,.inline-entry .spark,.entry .ai>svg,
+    .featured .section-line a svg,.dropdown :is(button,a) {transition:transform var(--hover)}
+    .shop[aria-expanded=true]>span svg {transform:rotate(180deg)}
+    .inline-entry:focus-within .spark {transform:rotate(-14deg) scale(1.12)}
+    .cart-button span {animation:badge-in 310ms var(--ease-out)}
+    .dropdown {
+      transform-origin:22% 0;
+      transition:opacity 155ms ease-out,transform var(--panel),display var(--panel-time) allow-discrete;
+      @starting-style {opacity:0;transform:translateY(-7px) scale(.975)}
+    }
+    .dropdown[hidden] {
+      pointer-events:none;opacity:0;transform:translateY(-4px) scale(.985);
+      transition-duration:110ms,140ms,140ms;
+    }
+    @media(max-width:880px) {.dropdown {transform-origin:right top}}
+    @media(hover:hover) and (pointer:fine) {
+      .actions button:hover>svg {transform:translateY(-1.5px) scale(1.055)}
+      .entry .ai:hover>svg {transform:rotate(12deg) scale(1.1)}
+      .featured .section-line a:hover svg,.dropdown :is(button,a):hover {transform:translateX(3px)}
+    }
+  }
+}
+@keyframes badge-in {
+  from {opacity:.4;transform:translateY(3px) scale(.85)}
+  55% {opacity:1;transform:translateY(-1px) scale(1.08)}
+  to {transform:none}
+}

@@ -1,4 +1,12 @@
 "use client";
-export default function ErrorState({retry}:{retry:()=>void}) {
-  return <main id="content" className="wrap discovery"><h1>Catalog unavailable</h1><p>Product information could not be loaded.</p><button className="control" onClick={retry}>Try again</button></main>;
+
+import { startTransition } from "react";
+import Link from "next/link";
+
+export default function CatalogError({retry}:{retry:()=>void}) {
+  return <main id="content" className="wrap empty prism">
+    <h1>Products unavailable</h1>
+    <p role="alert">The catalog couldn’t load. Try this view again or return home.</p>
+    <button className="control primary" onClick={()=>startTransition(retry)}>Retry</button> <Link href="/">Return home</Link>
+  </main>;
 }

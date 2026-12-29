@@ -1,15 +1,16 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
-import { ShoppingCart } from "lucide-react";
+import { useSelectedLayoutSegment } from "next/navigation";
+import { Check, ShoppingCart } from "lucide-react";
 import type { Bootstrap, CartView, Selection } from "@/domain/cart";
 import { bootstrap, commit, prepare, readCart, RequestFailure, uncertain, type Edit, type Pending } from "./client";
 import { CartDrawer } from "./drawer";
 
-type Notice={text:string;error:boolean;sku?:string};
+type Notice={text:string;error:boolean;sku?:string;undo?:Edit};
 type State={
-  cart?:CartView; busy:boolean; busySku?:string; notice?:Notice; unresolved:boolean;
-  open:()=>void; edit:(change:Edit)=>void; reconcile:()=>void;
+  cart?:CartView; loaded:boolean; busy:boolean; busySku?:string; removing?:string; notice?:Notice; unresolved:boolean;
+  visible:boolean;close:()=>void;open:()=>void; edit:(change:Edit)=>void; reconcile:()=>void;
   syncGuide:(confirmed:Bootstrap)=>void;
 };
 const CartContext=createContext<State|null>(null);
@@ -22,8 +23,10 @@ export function useCart() {
 export function CartProvider({children,hasGuest}:{children:React.ReactNode;hasGuest:boolean}) {
   const [cart,setCart]=useState<CartView>();
   const [visible,show]=useState(false);
+  const [loaded,setLoaded]=useState(!hasGuest);
   const [busy,setBusy]=useState(false);
   const [busySku,setBusySku]=useState<string>();
+  const [removing,markRemoval]=useState<string>();
   const [notice,notify]=useState<Notice>();
   const [unresolved,setUnresolved]=useState(false);
   const session=useRef<Bootstrap|null>(null);
@@ -40,7 +43,7 @@ export function CartProvider({children,hasGuest}:{children:React.ReactNode;hasGu
   useEffect(()=>{
     let active=true;
     async function refresh() {
-      if (locked.current || (!hasGuest && !session.current)) return;
+      if (locked.current || pending.current || (!hasGuest && !session.current)) return;
       const visit=++generation.current;
       try {
         const current=await readCart();
@@ -52,8 +55,9 @@ export function CartProvider({children,hasGuest}:{children:React.ReactNode;hasGu
         if (error instanceof RequestFailure && error.status===401) {
           session.current=null;
           setCart(undefined);
-        } else notify({error:true,text:"Could not refresh your cart. Open it to reconnect."});
-      }
+          if(!pending.current) notify({error:true,text:"This cart session is no longer available. Reconnect to start a guest cart."});
+        } else notify({error:true,text:"Could not refresh your cart. Reconnect to check its status."});
+      } finally {if(active) setLoaded(true);}
     }
     void refresh();
     window.addEventListener("focus",refresh);
@@ -62,7 +66,7 @@ export function CartProvider({children,hasGuest}:{children:React.ReactNode;hasGu
   },[hasGuest]);
 
   useEffect(()=>{
-    if (!notice || notice.error) return;
+    if (!notice || notice.error || notice.undo) return;
     const timer=setTimeout(()=>notify(undefined),4000);
     return ()=>clearTimeout(timer);
   },[notice]);
@@ -73,6 +77,7 @@ export function CartProvider({children,hasGuest}:{children:React.ReactNode;hasGu
     generation.current++;
     setBusy(true);
     setBusySku(change?.kind==="add" ? change.sku : undefined);
+    markRemoval(change?.kind==="remove"?change.sku:undefined);
     notify(undefined);
     let attempt=pending.current;
     try {
@@ -95,10 +100,12 @@ export function CartProvider({children,hasGuest}:{children:React.ReactNode;hasGu
       session.current={csrf:attempt.csrf,cart:result.cart};
       const command=attempt.command;
       if (command.kind!=="touch") {
+        const removed=command.kind==="remove" && result.committedRevision===result.cart.revision
+          ? cart?.lines.find(line=>line.sku===command.sku && line.included) : undefined;
         const text=command.kind==="add" ? `Added ${command.quantity} × ${command.sku} to cart` :
-          command.kind==="clear" ? "Cart cleared" : command.kind==="remove" ? "Item removed" : "Quantity updated";
+          command.kind==="clear" ? "Cart cleared" : command.kind==="remove" ? "Item removed" : command.replaceWith ? "Colour updated" : "Quantity updated";
         notify({text:result.committedRevision===result.cart.revision ? text : "Change confirmed. Your cart has since been updated.",
-          error:false,sku:"sku" in command ? command.sku : undefined});
+          error:false,undo:removed?{kind:"add",sku:removed.sku,quantity:removed.quantity,seenPrice:removed.unitPrice,seenVariantRevision:removed.variantRevision}:undefined,sku:"sku" in command ? command.sku : undefined});
       }
       pending.current=null;
     } catch(error) {
@@ -123,6 +130,7 @@ export function CartProvider({children,hasGuest}:{children:React.ReactNode;hasGu
       locked.current=false;
       setBusy(false);
       setBusySku(undefined);
+      markRemoval(undefined);
     }
   }
   function open() {
@@ -135,17 +143,22 @@ export function CartProvider({children,hasGuest}:{children:React.ReactNode;hasGu
     session.current=confirmed;
     setCart(confirmed.cart);
   },[]);
-  return <CartContext.Provider value={{cart,busy,busySku,notice,open,edit,unresolved,syncGuide,reconcile:()=>void edit()}}>
+  return <CartContext.Provider value={{cart,visible,close:()=>show(false),loaded,busy,busySku,removing,notice,open,edit,unresolved,syncGuide,reconcile:()=>void edit()}}>
     {children}
-    {visible ? <CartDrawer close={()=>show(false)}/> : <div className="cart-toast" aria-live="polite"><Feedback/></div>}
   </CartContext.Provider>;
 }
 
+export function CartLayer() {
+  const {visible,close}=useCart();
+  const full=useSelectedLayoutSegment()==="cart";
+  return visible ? <CartDrawer close={close}/> : full ? null : <div className="cart-toast" aria-live="polite"><Feedback/></div>;
+}
+
 export function Feedback() {
-  const {notice,reconcile,unresolved,busy}=useCart();
+  const {notice,reconcile,unresolved,busy,edit}=useCart();
   if (!notice) return null;
   return <div className={notice.error?"cart-message problem":"cart-message"} role={notice.error?"alert":"status"}>
-    {notice.text} {unresolved && <button disabled={busy} onClick={reconcile}>Check status</button>}
+    {notice.text} {notice.undo && <button disabled={busy || unresolved} onClick={()=>{if(notice.undo) edit(notice.undo);}}>Undo removal</button>} {unresolved && <button disabled={busy} onClick={reconcile}>Check status</button>}
   </div>;
 }
 
@@ -162,6 +175,7 @@ export function AddToCart({selection,stock,compact=false}:{selection:Selection;s
   const [quantity,setQuantity]=useState(1);
   const {busy,busySku,edit,unresolved,notice}=useCart();
   const waiting=busySku===selection.sku;
+  const confirmed=notice?.sku===selection.sku && !notice.error && notice.text.startsWith("Added ");
   const valid=Number.isInteger(quantity) && quantity>=1 && quantity<=stock;
   function add() {
     edit({kind:"add",quantity,...selection});
@@ -169,9 +183,9 @@ export function AddToCart({selection,stock,compact=false}:{selection:Selection;s
   return <div className={compact?"quick-cart":"add-area"}>
     {!compact && stock>0 && <label>Quantity<input type="number" inputMode="numeric" min="1" max={stock} step="1"
       value={quantity||""} disabled={busy} onChange={event=>setQuantity(Number(event.target.value))}/></label>}
-    <button className="cart-action" disabled={!valid || busy || unresolved} onClick={add}
+    <button className="cart-action" aria-busy={waiting} data-confirmed={confirmed || undefined} disabled={!valid || busy || unresolved} onClick={add}
       aria-label={compact ? (stock?"Add "+selection.sku+" to cart":"Sold out · "+selection.sku) : undefined}>
-      <ShoppingCart size={17} aria-hidden="true"/>{!stock?"Sold out":waiting?"Adding…":compact?"Add":"Add to cart"}
+      {confirmed?<Check size={17} aria-hidden="true"/>:<ShoppingCart size={17} aria-hidden="true"/>}{!stock?"Sold out":waiting?"Adding…":compact?"Add":"Add to cart"}
     </button>
     {!compact && <div className="add-info">
       {stock>0 && !valid && <p role="alert">Choose 1 to {stock} units.</p>}

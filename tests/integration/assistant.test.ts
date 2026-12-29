@@ -24,7 +24,7 @@ import {fakeProvider,type Provider} from "@/services/assistant/provider";
 import {bootstrapLimit,redemption,reserve,settle,syntheticRates,traffic} from "@/services/assistant/meter";
 import {discover} from "@/services/assistant/tools";
 import {interpret} from "@/domain/guide-intent";
-import {activate,disable,guard,mini,schedule,type Policy} from "@/services/assistant/campaign";
+import {activate,disable,guard,mini,offlineFixture,schedule,type Policy} from "@/services/assistant/campaign";
 import {responsesAdapter} from "@/services/assistant/responses";
 import {completed,counted,fn,message} from "../responses-fixture";
 import {checkpoint,remaining,report} from "../release/runner";
@@ -559,7 +559,7 @@ test("Q5 concurrent reservations, verified settlement, uncertain holds and inval
 });
 
 const ledger=randomUUID();
-const policy:Policy={ledger,fx:12000,funded:90000,model:mini,version:schedule.version};
+const policy:Policy={[offlineFixture]:true,ledger,fx:12000,funded:90000,model:mini,version:schedule.version};
 async function evaluationGuest() {
   const token=await guest(),entry=await createInvite(db,"owner",1);
   const {session}=await redeem(db,token,entry.code,entry.id);

@@ -22,6 +22,26 @@ const signal=new AbortController().signal;
 const request=(fetcher:typeof fetch,input:Input=idle,abort=signal)=>
   responsesAdapter(permit,"unit-placeholder",fetcher).request(input,abort,async()=>{},()=>{});
 
+test("Q1 Q5 offline permits cannot count or generate through the default transport",async()=>{
+  const {offlineFixture}=await import("@/services/assistant/campaign");
+  const transport=vi.fn(async()=>Response.error());
+  vi.stubGlobal("fetch",transport);
+  vi.stubEnv("CI",undefined);
+  try {
+    const fixture={...permit,[offlineFixture]:true as const};
+    await expect(responsesAdapter(fixture,"offline").request(idle,signal,async()=>{},()=>{}))
+      .rejects.toMatchObject({code:"DISABLED"});
+    expect(transport).not.toHaveBeenCalled();
+  } finally {vi.unstubAllGlobals();vi.unstubAllEnvs();}
+});
+
+test("Q5 the standard schedule closes at midnight IST on 29 December even in test processes",()=>{
+  const cutoff=Date.parse("2026-12-29T00:00:00+05:30");
+  expect(()=>validatePolicy(permit,cutoff-1)).not.toThrow();
+  expect(()=>validatePolicy(permit,cutoff)).toThrow();
+  expect(()=>validatePolicy(permit,Date.UTC(2030,0,1))).toThrow();
+});
+
 test("Q2 no message dispatch or counting before distinct processing approval",async()=>{
   const blocked=vi.fn(async()=>Response.error());
   const semantic=packet("Could you recommend something for lectures?",{search:emptySearch,refs:[]})!;

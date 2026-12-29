@@ -7,6 +7,17 @@ import {checkSize,payload} from "@/services/assistant/provider";
 
 vi.mock("server-only",()=>({}));
 
+test("Q5 a fresh offline simulation still has a bounded rate after January 2027",async()=>{
+  vi.useFakeTimers({toFake:["Date"]});
+  try {
+    vi.setSystemTime(new Date("2030-04-01T00:00:00Z"));
+    vi.resetModules();
+    const {syntheticRates:fixture}=await import("@/services/assistant/meter");
+    expect(fixture.validUntil).toBeGreaterThan(Date.now());
+    expect(Number.isFinite(fixture.validUntil)).toBe(true);
+  } finally {vi.useRealTimers();vi.resetModules();}
+});
+
 test("A1 keeps required facts, strict budgets and preferences across refinements",()=>{
   const {search}=interpret("headphones with a mic under ₹3,000");
   const next=interpret("wireless only",{search,refs:[]});

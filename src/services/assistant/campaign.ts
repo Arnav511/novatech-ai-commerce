@@ -23,7 +23,10 @@ const settings = z.object({
   AI_COUNT_VERIFIED_FREE:z.literal("true"), AI_PRIVACY_APPROVED:z.literal("true"),
   OPENAI_API_KEY:z.string().trim().min(20),
 });
-export type Policy = {ledger:string; fx:number; funded:number; version:string; model:typeof mini};
+// Q1/Q5. Only in-process fixtures can mark a policy. JSON, environment
+// configuration and the live launchers cannot supply a symbol property.
+export const offlineFixture=Symbol("offline policy fixture");
+export type Policy = {ledger:string; fx:number; funded:number; version:string; model:typeof mini; [offlineFixture]?:true};
 export type Permit = Policy & {activation:string;phaseLimit?:number};
 export const closed = () => new GuideError("DISABLED",503,"Guide disabled. Continue with Explore or your cart.");
 export function configuration(env:NodeJS.ProcessEnv=process.env) {
@@ -53,6 +56,17 @@ export function validatePolicy(p:Policy, now:number) {
     now<schedule.from || now>=schedule.until || !Number.isSafeInteger(p.fx) || p.fx<=0 ||
     !Number.isSafeInteger(p.funded) || p.funded<=0) throw closed();
 }
+function validateOperation(p:Policy,now:number) {
+  if (!p[offlineFixture]) return validatePolicy(p,now);
+  const env=process.env;
+  const harness=env.PW_CART_TEST==="1" && env.PW_RELEASE==="1" && env.CART_ORIGIN==="http://127.0.0.1:3210" &&
+    (env.ASSISTANT_MODE==="fake" || env.ASSISTANT_MODE==="mock-http");
+  if (hostedRuntime(env) || env.OPENAI_API_KEY || env.EVALUATION_DATABASE_URL || env.AI_ENABLED==="true" ||
+      (env.NODE_ENV!=="test" && !harness)) throw closed();
+  // Only the tariff date is synthetic. Session, quota, review and database
+  // clocks still advance normally, including the checks before each dispatch.
+  validatePolicy(p,Date.UTC(2026,11,20));
+}
 export function rateId(p:Pick<Policy,"version"|"fx">) {
   return p.version+"-fx"+p.fx;
 }
@@ -63,7 +77,7 @@ export function microInr(p:Pick<Policy,"fx">,input:number,output:number,cached=0
 // The immutable incident is still visible in reports after its reviewed disposition.
 const unresolved=sql`not exists (select 1 from usage_resolution r where r.usage_id=${usage.id})`;
 export async function activate(db:Database,policy:Policy):Promise<Permit> {
-  validatePolicy(policy,Date.now());
+  validateOperation(policy,Date.now());
   return db.transaction(async tx=>{
     const [row]=await tx.select().from(campaign).for("update");
     if (!row || row.activation || row.ledgerId!==policy.ledger) throw closed();
@@ -80,7 +94,7 @@ export async function disable(db:Database,permit?:Permit) {
     .where(permit?eq(campaign.activation,permit.activation):eq(campaign.singleton,true));
 }
 export async function guard(tx:Tx,p:Permit,now:number) {
-  validatePolicy(p,now);
+  validateOperation(p,now);
   const [row]=await tx.select().from(campaign).where(eq(campaign.ledgerId,p.ledger)).for("update");
   if (row?.activation!==p.activation || !p.activation) throw closed();
   // An unpriced generation must also stop an already-running browser server.

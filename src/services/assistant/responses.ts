@@ -3,7 +3,7 @@ import OpenAI from "openai";
 import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import { decisionSchema, GuideError, invalid, limits, timeout, toolCall } from "@/domain/assistant";
-import {closed,type Permit} from "./campaign";
+import {closed,offlineFixture,type Permit} from "./campaign";
 import {hostedRuntime} from "@/server/config";
 import {abortKind,providerId,record,requireTime,timer,type Failure} from "./timing";
 import {semanticDigest} from "./semantic-digest";
@@ -89,7 +89,7 @@ export function responsesAdapter(permit:Permit,key:string,transport:typeof fetch
   const external=transport===fetch;
   const rehearsal=!external && (key==="offline" || key==="offline-only");
   return {permit,educationRehearsal:rehearsal,async request(input,signal,check,dispatched) {
-    if (hostedRuntime(process.env) || (external && (process.env.CI || process.env.NODE_ENV==="production"))) throw closed();
+    if (hostedRuntime(process.env) || (external && (permit[offlineFixture] || process.env.CI || process.env.NODE_ENV==="production"))) throw closed();
     if (input.education && (!rehearsal || !screened(input.education.question))) throw unavailable();
     if (input.semantic && (privateText(input.semantic.message) || (!rehearsal &&
         process.env.GUIDE_MESSAGE_APPROVAL!==privacyVersion))) throw unavailable();

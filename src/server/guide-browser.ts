@@ -1,6 +1,6 @@
 import "server-only";
 import {z} from "zod";
-import {browserConfiguration,closed,guard,mini,schedule} from "@/services/assistant/campaign";
+import {browserConfiguration,closed,guard,mini,offlineFixture,schedule} from "@/services/assistant/campaign";
 import {privacyVersion} from "@/domain/guide-semantics";
 import {diagnosticApproval,type Evidence} from "@/domain/guide-diagnostic";
 import {responsesAdapter} from "@/services/assistant/responses";
@@ -22,9 +22,9 @@ export async function browserGuide(headers:Headers) {
   if (mock && (env.PW_CART_TEST!=="1" || env.PW_RELEASE!=="1" || env.AI_ENABLED!=="false" ||
       env.CART_ORIGIN!=="http://127.0.0.1:3210" || env.OPENAI_API_KEY)) throw closed();
   const transport=mock?(globalThis as {guideFixture?:typeof fetch}).guideFixture:fetch;
-  if (!transport) throw closed();
+  if (!transport || (mock && transport===fetch)) throw closed();
   const {key,policy}=mock?{key:"offline-only",policy:{
-    ledger:z.uuid().parse(env.GUIDE_TEST_LEDGER),fx:12000,funded:50000,model:mini,version:schedule.version,
+    [offlineFixture]:true,ledger:z.uuid().parse(env.GUIDE_TEST_LEDGER),fx:12000,funded:50000,model:mini,version:schedule.version,
   } as const}:browserConfiguration(env);
   const permit={...policy,activation,phaseLimit:phase?.limit};
   await database().transaction(async tx=>guard(tx,permit,await clock(tx)));

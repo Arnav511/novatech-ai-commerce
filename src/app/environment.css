@@ -1,0 +1,12 @@
+/* S1 · The planetary art contains the horizon. The crystal edges stay independent. */
+.nt-world{position:absolute;inset:0 0 auto;max-width:1920px;margin:auto;height:calc(var(--canvas)*.6);pointer-events:none;overflow:hidden;z-index:-1;mask-image:linear-gradient(black 82%,transparent 94%)}
+.nt-world-sky{position:absolute;inset:0;background:url(/novatech/world/home-wide.webp) center top/100% auto no-repeat}
+.nt-world img{position:absolute;mask-image:linear-gradient(black 65%,transparent);filter:drop-shadow(0 0 18px #8847ff80)}
+.nt-world-west{top:7%;left:-5%;width:18.6%}
+.nt-world-east{top:8%;right:-1.8%;width:16%}
+.nt-world:after{content:"";position:absolute;inset:0;background:radial-gradient(ellipse 23% 1.8% at 56% 75%,#3388ee66,transparent),radial-gradient(ellipse 16% 3% at 2% 69%,#dd33ff66,transparent),radial-gradient(ellipse 12% 3% at 98% 66%,#007fff99,transparent)}
+@media(max-width:1000px){.nt-world{height:76vw}.nt-world-sky{background-position:center 3vw}.nt-world-west{left:-7%}.nt-world-east{right:-6%}}
+@media(max-width:760px){
+ .nt-world{height:max(190vw,750px)}.nt-world-sky{background-image:var(--mobile-sky);background-position:center calc(235px - 60vw)}
+ .nt-world-west{top:calc(90px + 27vw);width:31%;left:-12%}.nt-world-east{top:calc(94px + 31vw);width:27%;right:-12%}
+}

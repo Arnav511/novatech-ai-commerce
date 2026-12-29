@@ -9,7 +9,7 @@ import {cartService} from "@/services/cart";
 import {publish} from "@/services/catalog";
 import {six} from "../../catalog/six";
 import {createInvite,redeem,reset,type Auth} from "@/services/assistant/access";
-import {activate,mini,schedule,type Permit} from "@/services/assistant/campaign";
+import {activate,mini,offlineFixture,schedule,type Permit} from "@/services/assistant/campaign";
 import {guideTurn} from "@/services/assistant/guide";
 import {decide,lookupAddition} from "@/services/assistant/actions";
 import {simulatePacket,simulatedMeaning} from "@/services/assistant/simulated-language";
@@ -32,7 +32,7 @@ beforeAll(async()=>{
   for (const table of ["bucket","hold","usage","provider_campaign"])
     await pool.query("create temp table "+table+" (like public."+table+" including all)");
   const {rows:[row]}=await pool.query("insert into provider_campaign default values returning ledger_id");
-  permit=await activate(db,{ledger:row.ledger_id,model:mini,version:schedule.version,fx:12000,funded:50000});
+  permit=await activate(db,{[offlineFixture]:true,ledger:row.ledger_id,model:mini,version:schedule.version,fx:12000,funded:50000});
 });
 afterAll(async()=>{
   for (const digest of guests) await pool.query("delete from guest where token_digest=$1",[digest]);
