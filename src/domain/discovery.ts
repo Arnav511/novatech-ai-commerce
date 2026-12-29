@@ -1,11 +1,8 @@
 import { dictionary, optionRules } from "./catalog";
+import { purposeNames } from "./catalog-display";
+export { formatPrice, purposeNames } from "./catalog-display";
 
 export type RawQuery = Record<string,string | string[] | undefined>;
-export const purposeNames: Record<string,string> = {
-  gaming:"Gaming", programming:"Coding", study:"Studying", office:"Productivity",
-  "content creation":"Content creation", "data entry":"Data entry", meetings:"Meetings",
-  commuting:"Commuting", music:"Music",
-};
 export const sortNames = {
   priceAsc:"Price: low to high", priceDesc:"Price: high to low", nameAsc:"Name: A–Z",
   nameDesc:"Name: Z–A", relevance:"Relevance",
@@ -35,9 +32,6 @@ function price(value:string|null) {
   if (!/^\d{1,16}(\.\d{1,2})?$/.test(value)) throw new Error("Enter a non-negative INR price with up to two decimal places.");
   const [whole, fraction=""] = value.split(".");
   return BigInt(whole)*100n + BigInt(fraction.padEnd(2,"0"));
-}
-export function formatPrice(paise:bigint) {
-  return "₹"+(paise/100n).toLocaleString("en-IN")+"."+(paise%100n).toString().padStart(2,"0");
 }
 export function parseDiscovery(params:URLSearchParams,categories:readonly string[]) {
   const category = params.get("category") ?? "";

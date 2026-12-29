@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" fill="none">
+ <defs>
+  <linearGradient id="nt-mouse-line" gradientUnits="userSpaceOnUse" x1="6" y1="17" x2="55" y2="49">
+   <stop stop-color="#87e8ff"/><stop offset=".39" stop-color="#e0f2ff"/><stop offset=".73" stop-color="#c4caff"/><stop offset="1" stop-color="#dcb5ff"/>
+  </linearGradient>
+  <linearGradient id="nt-mouse-face" gradientUnits="userSpaceOnUse" x1="18" y1="8" x2="45" y2="56">
+   <stop stop-color="#325992"/><stop offset=".44" stop-color="#1c3262"/><stop offset="1" stop-color="#2c2155"/>
+  </linearGradient>
+ </defs>
+ <g fill="url(#nt-mouse-face)" stroke="url(#nt-mouse-line)" stroke-width="2.85" stroke-linecap="round" stroke-linejoin="round">
+ <rect x="13.2" y="4.5" width="37.6" height="55" rx="18.8"/>
+<path d="M32 5v9m0 10v6.5M13.5 27.2Q32 34 50.5 27.2" fill="none" stroke-width="2.15"/>
+<rect x="29.75" y="14" width="4.5" height="10" rx="2.25" stroke-width="1.9"/>
+ </g>
+</svg>

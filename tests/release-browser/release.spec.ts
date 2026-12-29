@@ -11,14 +11,19 @@ test("M7 catalog, keyboard inspection, Guide and reflow",async({page},info)=>{
   };
   await page.goto("/");
   const featured=page.getByRole("region",{name:"Featured Products"});
-  await expect(featured.getByRole("article")).toHaveCount(6);
+  await expect(featured.getByRole("article")).toHaveCount(5);
   await fit();
   await capture("home");
 
-  await page.getByRole("link",{name:"Content creation",exact:true}).click();
+  await page.getByRole("link",{name:/^Content Creation/}).click();
   await expect(page.getByRole("link",{name:"Inspect Edit Monitor"})).toBeVisible();
   await page.goto("/products");
-  await expect(page.getByRole("region",{name:"Matching products"}).getByRole("article")).toHaveCount(30);
+  const results=page.getByRole("region",{name:"Matching products"});
+  await expect(results.getByRole("article")).toHaveCount(12);
+  await results.getByText(/Load more/).click();
+  await expect(results.getByRole("article")).toHaveCount(24);
+  await results.getByText(/Load more/).click();
+  await expect(results.getByRole("article")).toHaveCount(30);
   await fit();
   await axe();
   await capture("listing");
@@ -80,4 +85,58 @@ test("M7 catalog, keyboard inspection, Guide and reflow",async({page},info)=>{
   await axe();
   await page.keyboard.press("Escape");
   await expect(cartButton).toBeFocused();
+});
+
+test("P07 G1–G3 Q3 C6 paise totals, failed restore and production artwork",async({page,request},info)=>{
+  test.setTimeout(60000);
+  expect((await request.get("/concepts/KB-BLACK.webp")).status()).toBe(404);
+  await page.goto("/");
+  for(const [sku,count] of [["HP-CAMPUS",1],["KB-MARGIN",2]] as const) {
+    await page.getByRole("button",{name:"Add "+sku+" to cart"}).click();
+    await expect(page.getByRole("button",{name:/Open cart/})).toHaveAccessibleName(new RegExp(count+" item"));
+  }
+  await page.goto("/products?q=Desk+Glide");
+  await page.getByRole("button",{name:"Add MS-DESK to cart"}).click();
+  await expect(page.getByRole("button",{name:"Open cart, 3 items"})).toBeVisible();
+  await page.goto("/cart");
+  await expect(page.locator(".subtotal")).toContainText("₹3,697.50");
+  await page.getByRole("button",{name:"Increase MS-DESK"}).click();
+  await expect(page.locator(".line-controls").getByText("₹2,599.00")).toBeVisible();
+  await expect(page.locator(".subtotal")).toContainText("₹4,997.00");
+  await page.route("**/api/cart",route=>route.abort());
+  await page.reload();
+  await expect(page.getByRole("main").getByRole("alert")).toContainText("Could not refresh");
+  await expect(page.getByText("Your cart is empty")).toHaveCount(0);
+  await page.unroute("**/api/cart");
+  await page.getByRole("button",{name:"Reconnect cart"}).click();
+  await expect(page.locator(".subtotal")).toContainText("₹4,997.00");
+  await expect(page.locator(".cart-line")).toHaveCount(3);
+  const content=await page.locator(".full-cart").boundingBox();
+  expect((await page.locator(".dock").boundingBox())!.y).toBeGreaterThanOrEqual(content!.y+content!.height);
+  await page.screenshot({path:"review/m7/"+info.project.name+"-cart.png",fullPage:true});
+  const {violations}=await new AxeBuilder({page}).analyze();
+  expect(violations.filter(v=>v.impact==="serious"||v.impact==="critical").map(v=>v.id)).toEqual([]);
+  await page.getByRole("button",{name:"Review with Nova"}).click();
+  const guide=page.getByRole("dialog",{name:"Shopping Guide"});
+  const code=guide.getByLabel("Invitation code");
+  await code.fill(process.env["PW_GUIDE_"+info.project.name+"A"]!);
+  await code.press("Enter");
+  const message=guide.getByLabel("Message Guide");
+  await expect(message).toHaveValue("Show my cart");
+  await message.press("Enter");
+  await expect(guide.locator(".guide-feed")).toContainText("MS-DESK × 2",{timeout:15000});
+  await page.route("**/api/assistant/turns",route=>route.fulfill({
+    status:429,json:{message:"Guide limit reached. Browse products manually."},
+  }),{times:1});
+  await message.fill("Keyboards");
+  await message.press("Enter");
+  await expect(guide.getByRole("status")).toContainText("limit reached");
+  await page.keyboard.press("Escape");
+  await page.goto("/products?minPrice=899&maxPrice=899&sort=priceAsc");
+  await expect(page.getByRole("link",{name:"Inspect Base Deck"})).toBeVisible();
+  await expect(page.getByRole("link",{name:"Inspect Campus Wire"})).toBeVisible();
+  await page.getByRole("button",{name:"Add KB-BASE to cart"}).click();
+  await expect(page.getByRole("button",{name:"Open cart, 5 items"})).toBeVisible();
+  await page.goto("/cart");
+  await expect(page.locator(".cart-option").filter({hasText:/KB-BASE|HP-CAMPUS/})).toHaveCount(2);
 });

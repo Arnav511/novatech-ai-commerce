@@ -31,6 +31,7 @@ test("A1 A2 Q1–Q3 Q5 invited Guide, exact inspection, reset and manual fallbac
   await expect(card).toBeVisible({timeout:14000});
   expect(Date.now()-start).toBeLessThan(15000);
   await expect(panel.getByText(/KB-BLUE/)).toBeVisible();
+  await expect(panel.locator(".nova-variant")).toHaveText(/blue · KB-BLUE/i);
   await expect(panel.getByText(/₹3,299.50/)).toBeVisible();
   await capture("guide");
   expect(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);

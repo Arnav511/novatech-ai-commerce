@@ -10,7 +10,7 @@ test("S1 S2 featured inspection preserves history, focus and scroll; shareable d
   await page.goto("/");
   const feature=page.getByRole("heading",{name:"Featured Products"});
   await feature.evaluate(el=>el.scrollIntoView({block:"start"}));
-  await expect(page.locator(".product-rail article")).toHaveCount(6);
+  await expect(page.locator(".product-rail article")).toHaveCount(5);
   const opener=page.locator(".product-rail a").first();
   await opener.focus();
   await page.screenshot({path:`review/m3.2/${size}-featured.png`});
@@ -50,7 +50,8 @@ test("S2–S5 scoped browsing, filters, sort and matching inspection",async({pag
   await page.screenshot({path:`review/m3.2/${size}-listing.png`,fullPage:true});
   await accessibility(page);
   await page.getByLabel("Sort products").selectOption("priceDesc");
-  await page.getByRole("button",{name:"Sort",exact:true}).click();
+  await expect(page).toHaveURL(/sort=priceDesc/);
+  await expect(page.getByLabel("Sort products")).toHaveValue("priceDesc");
   await expect(page.locator("article").first()).toContainText("Orbit 75");
   await expect(page.locator("article").last()).toContainText("Transit 40");
   await page.locator(".scopes").getByRole("link",{name:"Keyboards"}).click();

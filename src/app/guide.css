@@ -1,43 +1,272 @@
-html:has(.guide[open]){overflow:hidden}
-.guide[open]{display:flex;flex-direction:column;gap:14px;margin:auto;width:min(530px,96vw);height:min(680px,94dvh);max-height:94dvh;padding:clamp(14px,3vw,26px);border-radius:26px;overflow:hidden}
-.guide-bar,.guide-mode,.guide form,.guide button,.guide h2{display:flex;align-items:center;gap:10px}
-.guide-bar,.guide form{justify-content:space-between}
-.guide h2{font-size:clamp(19px,4vw,24px);letter-spacing:-.04em;margin:0}
-.guide h2 svg,.guide-status,.guide-mode span{color:var(--cyan)}
-.guide button{min-height:38px;justify-content:center}
-.guide button:hover{color:var(--cyan)}
-.guide-bar button,.guide form button{width:42px;height:42px;border-radius:50%;border:1px solid var(--line)}
-.guide-mode{font-size:13px;padding-bottom:10px;border-bottom:1px solid var(--line)}
-.guide-mode span{margin-right:auto}
-.guide-feed{position:relative;flex:1;min-height:74px;overflow:auto;overscroll-behavior:contain;padding:7px;overflow-wrap:anywhere}
-.guide-feed h3{font-size:20px;font-weight:650;letter-spacing:-.03em}
-.guide-feed p{color:var(--soft);margin:8px 0 15px}
-.guide-feed .guide-mine{background:#553b908c;border:1px solid #c290ff75;border-radius:19px 19px 4px 19px;padding:10px 15px;margin-left:auto;width:fit-content;max-width:93%;color:var(--ink)}
-.guide .product-card{display:grid;grid-template-columns:26% 1fr;margin:10px 0;border-radius:17px}
-.guide .product-media{height:100%;width:100%;aspect-ratio:auto}
-.guide .product-media>svg{width:72%;height:auto}
-.guide .product-media span{display:none}
-.guide .card-copy{padding:13px}
-.guide .card-copy p,.guide-status{font-size:14px}
-.guide .card-meta{gap:4px;flex-wrap:wrap;letter-spacing:0}
-.guide-consent{display:flex;gap:12px;align-items:flex-start;font-size:14px;line-height:1.45;cursor:pointer}
-.guide-consent input{flex:none;width:20px;height:20px;accent-color:var(--cyan)}
-.guide[open]:has(.guide-consent){overflow:auto}
-.guide-note{font-size:12px;color:var(--soft)}
-.guide-context,.result-number{color:var(--cyan);font-size:13px}
-.guide-context ol{list-style:decimal;padding-inline-start:22px}
-.guide-review{padding:16px 18px;background:var(--pane);border:1px solid var(--line);border-radius:18px;box-shadow:var(--light);font-size:14px;color:var(--soft);font-variant-numeric:tabular-nums}
-.guide-review h3{font-size:21px;letter-spacing:-.03em;font-weight:700;margin-bottom:4px;color:var(--ink)}
-.guide-review h3 span{text-transform:capitalize;color:var(--cyan);font-weight:500}
-.guide-review strong{display:flex;justify-content:space-between;gap:6px;flex-wrap:wrap;font-size:17px;color:var(--ink);padding-top:9px;margin-top:9px;border-top:1px solid var(--line)}
-.guide-choices{display:grid;grid-template-columns:1fr 1.6fr;gap:10px;margin-top:12px}
-.guide-choices button,.guide-retry{min-height:44px;border-radius:14px;border:1px solid var(--line);color:var(--ink)}
-.guide-choices button:last-child{background:linear-gradient(115deg,#7241c9,#234d99);border-color:var(--cyan)}
-@media(prefers-reduced-motion:no-preference) and (pointer:fine){.guide-choices button:active{transform:scale(.98)}}
-.guide[open]:has(.guide-review,.guide-retry){overflow:auto}
-.guide:has(.guide-review) .guide-feed{min-height:88px}
-.guide form{border:1px solid var(--line);background:#070d26b3;padding:6px;border-radius:30px}
-.guide form:focus-within{border-color:var(--cyan);box-shadow:var(--light)}
-.guide form button{background:linear-gradient(130deg,#8939c9,#3258ac)}
-.guide input{flex:1;min-width:0;padding:7px 11px;font-size:16px;border-radius:25px}
-@media(max-height:510px){.guide[open]{overflow:auto;gap:5px}.guide-feed{min-height:116px}}
+/* P08 · Nova uses a lighter backdrop when the store is still interactive. */
+dialog.guide[open]{
+  --gap-guide:20px;
+  position:fixed;inset:18px 20px 18px auto;z-index:38;margin:auto 0;
+  width:min(494px,95vw);height:min(810px,calc(var(--visible-height,100dvh) - 36px));
+  max-height:none;max-width:none;padding:0;overflow:hidden;overscroll-behavior:contain;
+  display:flex;flex-direction:column;isolation:isolate;container-type:inline-size;
+  background:radial-gradient(85% 45% at 110% 20%,#452c8854,transparent),
+    linear-gradient(154deg,#0f224aeb,#060e28f5 55%,#101338f2);
+  border:1px solid #91c7ffb3;border-radius:27px;backdrop-filter:blur(19px);
+  box-shadow:inset 0 2px 3px #bbecff5e,inset -1px -1px 1px #cc76ffb5,0 24px 76px #010419aa,0 0 28px #0066ff28;
+  font-size:15px;line-height:1.5;overflow-wrap:anywhere;outline-offset:-4px;
+}
+dialog.guide[data-expanded=true]{inset:0;margin:auto;width:min(858px,95vw);height:min(1050px,95dvh)}
+.guide::backdrop{background:#02062099;backdrop-filter:blur(5px)}
+.guide button,.nova-resume,.tour-actions,.tour-story,.guide-bar,.nova-title,.guide form,.guide-mode,.nova-options,.nova-price,.nova-meta,.nova-speaker{
+  display:flex;align-items:center;gap:7px;
+}
+.guide button,.nova-resume,.tour button{min-height:40px;justify-content:center;touch-action:manipulation}
+.guide button:disabled{opacity:.52;cursor:default}
+.guide :is(button,summary,a):focus-visible,.tour button:focus-visible{outline:2px solid var(--cyan);outline-offset:1px}
+.guide-bar{
+  position:relative;isolation:isolate;flex:none;gap:2px;padding:0 13px 0 6px;min-height:104px;
+  background:linear-gradient(94deg,#14296622 12%,#111d4a65 52%,#0e1736b0),url(/novatech/world/planet-rise.webp) center 37%/cover;
+  border-bottom:1px solid #7fd8ff7d;
+}
+.guide-bar:after{
+  content:"";position:absolute;inset:auto 4% -1px 4%;height:2px;
+  background:linear-gradient(90deg,transparent,#9dfaff 25%,#7d90ff 56%,#f3aaff 78%,transparent);
+  box-shadow:0 0 10px #897dff;pointer-events:none;
+}
+.nova-title{align-self:stretch;flex:1;gap:0;min-width:0;text-shadow:0 2px 6px #050933}
+.nova-title>div{margin-inline:10px 0}
+.nova-title h2{font-weight:800;font-size:31px;font-style:italic;line-height:1.08;letter-spacing:-.045em;margin:0}
+.nova-title div span{display:block;font-size:12px;color:#dbfaff;margin-top:3px}
+.nova-figure{position:relative;display:block;isolation:isolate;flex:none;width:105px;aspect-ratio:1;overflow:hidden}
+.nova-title .nova-figure{align-self:end;margin-bottom:-1px}
+.nova-figure img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;opacity:0;transform-origin:bottom}
+.nova-figure img.shown{opacity:1}
+.nova-title img{scale:1.1;top:9%}
+.guide-bar button,.tour-min{width:40px;border-radius:50%;background:#0611378f;color:#effaff}
+.guide-bar button svg{width:19px}
+.guide-mode{padding:3px var(--gap-guide);gap:14px;color:#c8ddff;border-bottom:1px solid #abc7ff36;font-size:13px}
+.guide-mode button{gap:5px}
+.guide-mode button:nth-child(3){margin-left:auto}
+.guide-mode svg,.nova-speaker svg,.nova-latest svg,.guide-prompts svg{width:16px;height:16px}
+.nova-scroll{flex:1;min-height:0;position:relative}
+.guide-feed{position:absolute;inset:0;overflow:auto;overscroll-behavior:contain;padding:var(--gap-guide);scrollbar-width:thin;scrollbar-color:#6885c3 transparent;outline-offset:-4px}
+.nova-welcome{padding:clamp(12px,4cqw,34px) 0 8px}
+.nova-welcome h3{font-size:clamp(24px,6.4cqw,36px);font-weight:700;font-style:italic;letter-spacing:-.04em;line-height:1.12;text-wrap:balance}
+.nova-welcome p{color:#d2e0fa;margin:14px 0;text-wrap:pretty;max-width:55ch}
+.nova-welcome p+p,.guide-note,.nova-answer small{color:var(--soft);font-size:13px}
+.guide-prompts{display:grid;gap:9px;grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr))}
+.guide-prompts button,.nova-pair,.guide-consent{
+  border-radius:14px;border:1px solid #98c9ff63;background:linear-gradient(120deg,#28599f59,#261f5457);
+  padding:12px 15px;color:#edfbff;font-size:14px;
+}
+.guide-prompts button{justify-content:space-between}
+.guide-prompts svg{transform:rotate(45deg);color:var(--cyan)}
+.guide-consent{display:flex;align-items:flex-start;gap:12px;cursor:pointer}
+.guide-consent input{width:21px;height:21px;flex:none;accent-color:var(--cyan)}
+.guide-context{color:var(--soft);font-size:14px;padding-bottom:8px}
+.guide-context ol{list-style:decimal;padding-inline-start:24px}
+.guide summary{width:fit-content;color:var(--cyan);cursor:pointer;line-height:2.5}
+.nova-exchange{margin-bottom:19px}
+.guide-mine{color:white;max-width:90%;width:fit-content;margin:0 0 15px auto;padding:9px 15px;border-radius:19px 19px 4px 19px;
+  background:linear-gradient(130deg,#42388b,#592f88);border:1px solid #c8abff91;box-shadow:inset 0 2px 5px #ecdcff1e}
+.nova-speaker{color:var(--cyan);font-size:14px;margin:0 0 4px}
+.nova-answer>p,.nova-advice{white-space:pre-wrap;text-wrap:pretty}
+.nova-answer[data-kind=added] .nova-speaker,.nova-receipt{color:#80f0cf}
+.nova-answer[data-kind=clarify] .nova-speaker,.nova-answer[data-kind=noMatch] .nova-speaker{color:#f8c1ff}
+.nova-quantity,.nova-retired{color:var(--soft);font-size:14px;margin-top:9px}
+.nova-answer:has(.nova-speaker svg){padding:4px 0 4px 14px;border-left:2px solid #70e7f8}
+.nova-choice,.guide-review{
+  margin-top:13px;isolation:isolate;position:relative;border:1px solid transparent;border-radius:19px;
+  padding:12px 14px;color:var(--ink);background:var(--surface) padding-box,var(--rim) border-box;box-shadow:var(--edge);
+}
+.nova-choice[data-selected]{outline:2px solid var(--cyan)}
+.nova-product{display:grid;grid-template-columns:34% minmax(0,1fr);align-items:center;gap:12px}
+.nova-product .product-media{
+  background:radial-gradient(ellipse at 48% 65%,#1e6ed955,transparent 72%);
+  height:124px;aspect-ratio:auto;border:0;pointer-events:none;overflow:visible;
+}
+.nova-product .product-media:after{inset:auto 0 8%;height:32%;background:var(--deck) center bottom/contain no-repeat;z-index:-1;position:absolute;content:""}
+.nova-product .product-media:before{display:none}
+.nova-product .product-media img{padding:0 5% 17%;object-position:center 70%}
+.nova-product .product-media.keyboards img{scale:1.2;padding:0 0 13%}
+.nova-product .product-media .shared-photo{color:#e3ebff;font-size:10px;line-height:1.15;text-shadow:0 1px 2px #040927;bottom:-2px}
+.nova-meta,.nova-price{flex-wrap:wrap;gap:5px 10px;font-size:12px;font-variant-numeric:tabular-nums}
+.result-number{color:var(--cyan);font-weight:700}
+.nova-meta b{color:#9ff5ca}
+.nova-product h3{font-size:clamp(18px,4.7cqw,24px);font-weight:750;letter-spacing:-.035em;line-height:1.22;margin:2px 0}
+.nova-product h3 svg{display:inline;color:var(--cyan);margin-left:4px}
+.nova-product a:after{content:"";position:absolute;inset:0 0 auto;height:137px;border-radius:18px}
+.nova-variant{font-size:13px;color:#d8e0ff}
+.nova-variant span{text-transform:capitalize}
+.nova-price{margin-top:5px}
+.nova-price b{font-size:17px}
+.nova-choice details,.nova-choice>p:not(.nova-advice){font-size:13px;color:#cee3ff;position:relative}
+.nova-advice{margin-top:13px;font-size:14px;color:#e8eeff}
+.nova-advice strong{color:var(--cyan);margin-right:4px}
+.nova-advice span{display:block;margin-top:6px}
+.nova-advice span strong{color:#f0b9ff}
+.nova-options{flex-wrap:wrap;border-top:1px solid #badbff42;padding-top:6px;gap:2px 6px}
+.nova-options button,.nova-options .compare-button{
+  padding:5px 9px;font-size:13px;color:#dbedff;border:1px solid transparent;border-radius:12px;
+  font-weight:600;box-shadow:none;background:transparent;
+}
+.nova-options button:last-child{margin-left:auto;color:var(--cyan);border-color:#7ae8ff7a;background:#29528a55}
+.nova-pair{margin-top:12px}
+.guide-review{font-size:15px;font-variant-numeric:tabular-nums;padding:16px}
+.guide-review h3{font-size:21px;font-weight:700;letter-spacing:-.025em}
+.guide-review h3 span{color:var(--cyan);text-transform:capitalize}
+.guide-review strong{display:flex;flex-wrap:wrap;justify-content:space-between;border-top:1px solid #b5ceff52;padding-top:9px;margin:9px 0 5px;font-size:17px}
+.guide-review small{font-size:13px;color:var(--soft)}
+.guide-choices{display:flex;gap:8px;margin-top:12px}
+.guide-choices button{border-radius:15px;border:1px solid #8abfff9c;min-height:46px;flex:auto;padding:5px 9px}
+.guide-review .guide-choices button:last-child,.guide form button{border:1px solid #7deeff;background:linear-gradient(115deg,#224896,#6532aa);color:white;box-shadow:inset 1px 1px 4px #95ecff77,0 1px 13px #7762ff57}
+.guide .nova-latest{position:absolute;right:var(--gap-guide);bottom:6px;min-height:36px;font-size:13px;background:#1e3462;border:1px solid #92c2ff;border-radius:20px;padding-inline:10px}
+.guide-base:has(.nova-latest) .guide-note{min-height:36px;padding-right:96px}
+.guide-base:has(.nova-latest):not(:has(form)){min-height:50px;padding-right:115px}
+.guide form input:focus-visible{outline:2px solid transparent}
+@container (min-width:441px) and (max-width:575px){
+  .nova-options{gap:0;justify-content:space-between}
+  .nova-options button,.nova-options .compare-button{padding-inline:6px}
+}
+@container (min-width:650px){
+  .nova-product{grid-template-columns:190px 1fr}
+  .nova-product .product-media{height:158px}
+  .nova-product a:after{height:166px}
+  .nova-product h3{font-size:26px}
+}
+.guide-base{position:relative;padding:12px var(--gap-guide) max(14px,env(safe-area-inset-bottom));border-top:1px solid #adc4ff36;background:linear-gradient(#142553a3,#0d143277)}
+.guide form{padding:4px;border-radius:40px;border:1px solid transparent;background:linear-gradient(#0a1535,#0c1433) padding-box,var(--rim) border-box;box-shadow:inset 0 1px 8px #9cbeff4d}
+.guide form:focus-within{border-color:var(--cyan);box-shadow:0 0 17px #43baff50,inset 0 1px 8px #768dff4d}
+.guide form input{width:0;flex:1;font-size:16px;padding:6px 0 6px 13px;border-radius:24px}
+.guide form input::placeholder{color:#c3d1ec}
+.guide form button{width:44px;height:44px;border-radius:50%}
+.guide-note{margin-top:9px;line-height:1.4;font-size:12px}
+.guide-status{font-size:14px;color:#ffdaff;max-height:20dvh;overflow:auto}
+.guide-status:not(:has(.sr-only)):not(:empty){display:flex;align-items:center;gap:9px;margin-bottom:8px}
+.guide-status i{width:10px;height:10px;border-radius:50%;background:#8efaff;box-shadow:0 0 10px #43a7ff;flex:none}
+
+.nova-resume{
+  position:fixed;right:20px;bottom:max(18px,env(safe-area-inset-bottom));z-index:18;border-radius:32px;
+  padding:3px 16px 3px 4px;color:#eefbff;font-weight:700;font-size:14px;box-shadow:var(--light);
+  background:linear-gradient(120deg,#14396f,#261e59) padding-box,var(--rim) border-box;border:1px solid transparent;
+}
+.nova-resume .nova-figure{width:50px;border-radius:50%}
+.nova-resume img{scale:1.6;object-position:right;transform-origin:72% top}
+.nova-resume>svg{margin-inline:9px}
+body:has(.dock) .nova-resume{bottom:calc(96px + env(safe-area-inset-bottom))}
+body:has(.entry [aria-expanded=true],dialog[open]) .nova-resume{display:none}
+dialog.tour{
+  position:fixed;inset:auto 0 3dvh;margin-inline:auto;width:min(96vw,510px);padding:16px 20px;border-radius:24px;
+  background:radial-gradient(90% 130% at 15% 0,#234482,#0a1636 60%,#17183d);box-shadow:var(--edge);
+}
+dialog.tour.top-tour{inset:3dvh 0 auto}
+.tour::backdrop{backdrop-filter:none;background:#02051b57}
+.tour-target{outline:3px solid var(--cyan);outline-offset:3px;box-shadow:0 0 24px #65deff;scroll-margin-block:14px}
+.tour :is(.skip,.tour-min){position:absolute;right:72px;top:16px;height:44px;color:var(--cyan)}
+.tour .tour-min{right:120px;display:grid;place-items:center}
+.tour .overlay-head{margin:0 0 10px;font-size:19px;font-weight:700}
+.tour-story{gap:12px}
+.tour-story small{color:var(--cyan)}
+.tour-story h3{font-weight:700;font-size:20px;line-height:1.26;margin:3px 0}
+.tour-story p{color:#d8e3fc;font-size:14px}
+.tour-story .nova-figure{width:30%;mask-image:linear-gradient(black 83%,transparent)}
+.tour-actions{justify-content:flex-end;margin-top:16px}
+.tour-actions .control{min-width:108px}
+.tour-actions button[disabled]{opacity:.5}
+@media(max-width:760px){
+  dialog.guide[open],dialog.guide[data-expanded=true]{
+    --gap-guide:14px;inset:var(--visible-top,0) 0 auto;margin:0 auto;
+    width:min(100%,620px);height:var(--visible-height,100dvh);border-radius:0;
+  }
+  dialog.guide[data-expanded=false]{height:calc(var(--visible-height,100dvh) - 8dvh);margin-top:8dvh;border-radius:22px 22px 0 0}
+  .guide-bar{padding-right:5px;min-height:76px}
+  .nova-title .nova-figure{width:76px}
+  .nova-title h2{font-size:24px}
+  .guide button,.tour button{min-height:44px}
+  .nova-resume{right:12px}
+  body:has(.dock) .nova-resume{bottom:calc(86px + env(safe-area-inset-bottom))}
+}
+@container (max-width:440px){
+  .guide-bar{gap:0}
+  .nova-title>div{margin-left:3px}
+  .guide-mode{font-size:12px;gap:4px;justify-content:space-between;padding:1px 10px}
+  .guide-mode button:nth-child(3){margin-left:0}
+  .guide-mode svg{width:14px}
+  .guide-review,.nova-choice{padding:11px}
+  .nova-product{gap:9px}
+  .nova-price{gap:1px 8px}
+  .nova-product .product-media{height:108px}
+  .nova-product a:after{height:117px}
+  .nova-options{gap:0 5px}
+  .nova-options button,.nova-options .compare-button{padding-inline:6px}
+  .guide-choices button{font-size:14px}
+  .guide-note{margin-top:6px}
+}
+@container (max-width:359px){
+  .nova-title .nova-figure{width:54px;align-self:end}
+  .nova-title h2{font-size:20px}
+  .nova-title div span{font-size:11px;line-height:1.2}
+  .guide-bar button{width:36px}
+  .guide-mode svg{display:none}
+  .guide-choices button{padding:4px 8px;font-size:13px}
+  .guide-feed{padding:12px}
+  .nova-choice{padding:9px}
+  .nova-product .product-media .shared-photo{font-size:10px}
+  .nova-product .product-media:after{bottom:14%}
+  .nova-product .product-media img{padding-bottom:28%}
+}
+@media(max-width:420px){
+  dialog.tour{padding:13px}
+  .tour .overlay-head{font-size:16px}
+  .tour :is(.skip,.tour-min){top:12px}
+  .tour-story .nova-figure{width:23%}
+  .tour-story h3{font-size:17px}
+}
+@media(max-height:560px){
+  dialog.guide[open]{height:var(--visible-height,100dvh);margin-block:0;top:var(--visible-top,0)}
+}
+@supports (height:1dvh) {
+  dialog.guide[open]{container-type:size}
+}
+@container (max-height:580px){
+  .guide-bar{min-height:52px}
+  .nova-title h2{font-size:19px}
+  .nova-title .nova-figure{width:48px}
+  .guide-base{padding:6px 10px max(6px,env(safe-area-inset-bottom))}
+  .guide-mode{padding-block:0}
+  .guide-note{font-size:11px}
+  .guide-feed{padding-block:10px}
+}
+@container (max-height:440px){
+  .guide-review{padding:9px 11px;font-size:14px;line-height:1.28}
+  .guide-review h3{font-size:18px}
+  .guide-review strong{font-size:16px;padding-top:5px;margin:5px 0 3px}
+  .guide-review small{font-size:12px;display:block}
+  .guide-review .guide-choices{margin-top:7px}
+}
+@container (max-height:390px){
+  .guide-base:has(.nova-latest):has(form){padding-right:58px}
+  .guide-base .nova-latest{width:44px;height:44px;right:7px;bottom:8px;font-size:0;gap:0}
+  .guide-note{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+  .guide-base{padding-block:3px}
+  .guide-mode button{min-height:33px}
+  .guide-status{max-height:13dvh}
+}
+@media(hover:hover){
+  .guide button:enabled:hover,.tour-min:hover,.nova-resume:hover,.guide summary:hover,.nova-product a:hover{color:var(--cyan)}
+  .guide-bar button:hover,.nova-options button:hover,.guide-prompts button:hover{background:#293f7a}
+}
+@media(prefers-reduced-motion:no-preference){
+  .guide button,.nova-resume,.tour button{transition:transform var(--press),background-color var(--hover),color var(--hover)}
+  .guide button:active,.nova-resume:active,.tour button:active{transform:scale(.965)}
+  .nova-figure img{transition:opacity var(--hover)}
+  .nova-figure img.shown{@starting-style{opacity:0}}
+  .nova-title .nova-figure{animation:nova-breathe 3.6s ease-in-out}
+  .guide-bar:after{animation:nova-shine 1.4s var(--ease-out)}
+  .guide-status i{animation:nova-breathe 1.05s ease-in-out infinite}
+  .guide[open],.tour[open],.nova-resume,.guide-mine,.nova-answer,.guide-review{animation:nova-rise var(--panel)}
+  .nova-choice .product-media img{transition:transform var(--hover)}
+  @media(hover:hover){.nova-choice:hover .product-media img{transform:translateY(-3px)}}
+}
+@keyframes nova-rise{from{opacity:0;transform:translateY(9px)}}
+@keyframes nova-shine{from{opacity:.25;transform:scaleX(.36)}}
+@keyframes nova-breathe{50%{transform:translateY(-2px);opacity:.91}}
+[data-no-glow] :is(dialog.guide,.nova-choice,.guide-review,dialog.tour,.nova-resume){background:#0d1b3a;border-color:#8cabd9}
+[data-no-glow] .guide-bar{background:#182f57}
+[data-no-glow] .guide-bar:after{display:none}

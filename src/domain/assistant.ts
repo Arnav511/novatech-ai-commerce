@@ -75,6 +75,7 @@ export const contextSchema=z.strictObject({search:searchSchema,refs:z.array(sku)
 export type Context=z.infer<typeof contextSchema>;
 export const emptySearch:Search={category:null,keywords:[],min:null,max:null,minInclusive:true,maxInclusive:true,conditions:[]};
 export type Candidate={
+  model?:string;colour?:string|null;
   id:string;variantId:string;name:string;category:string;categoryName:string;sku:string;price:string;
   stock:number;revision:string;factIds:string[];
   image:string|null;alt:string|null;option:string;facts:string[];unmet:string[];connections?:string[];

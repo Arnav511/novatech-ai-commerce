@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" fill="none">
+ <defs>
+  <linearGradient id="nt-headphones-line" gradientUnits="userSpaceOnUse" x1="6" y1="17" x2="55" y2="49">
+   <stop stop-color="#87e8ff"/><stop offset=".39" stop-color="#e0f2ff"/><stop offset=".73" stop-color="#c4caff"/><stop offset="1" stop-color="#dcb5ff"/>
+  </linearGradient>
+  <linearGradient id="nt-headphones-face" gradientUnits="userSpaceOnUse" x1="18" y1="8" x2="45" y2="56">
+   <stop stop-color="#325992"/><stop offset=".44" stop-color="#1c3262"/><stop offset="1" stop-color="#2c2155"/>
+  </linearGradient>
+ </defs>
+ <g fill="url(#nt-headphones-face)" stroke="url(#nt-headphones-line)" stroke-width="2.85" stroke-linecap="round" stroke-linejoin="round">
+ <path d="M8.5 37v-6.7a23.5 23.5 0 0 1 47 0V37" fill="none" stroke-width="4.2"/>
+<path d="M14.5 26a18.1 18.1 0 0 1 35-1" stroke-opacity=".42" fill="none" stroke-width="1.6"/>
+<path d="M16 32a9.5 9.5 0 0 0-9.5 9.5v3A9.5 9.5 0 0 0 16 54h1.5V32zm32 0a9.5 9.5 0 0 1 9.5 9.5v3A9.5 9.5 0 0 1 48 54h-1.5V32z"/>
+<rect x="15" y="30" width="8.2" height="26.5" rx="4.1"/><rect x="40.8" y="30" width="8.2" height="26.5" rx="4.1"/>
+ </g>
+</svg>

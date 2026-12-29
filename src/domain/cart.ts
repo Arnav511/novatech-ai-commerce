@@ -10,12 +10,12 @@ const terms = {
   seenVariantRevision: revision,
 };
 export const addBody = z.strictObject({sku:skuSchema, ...terms});
-export const setBody = z.strictObject(terms);
+export const setBody = z.strictObject({...terms,replaceWith:skuSchema.optional()});
 const key = z.uuid();
 const edit = {key, expected:revision};
 export const commandSchema = z.discriminatedUnion("kind", [
   z.strictObject({kind:z.literal("add"), ...edit, ...addBody.shape}),
-  z.strictObject({kind:z.literal("set"), ...edit, ...addBody.shape}),
+  z.strictObject({kind:z.literal("set"), ...edit, sku:skuSchema, ...setBody.shape}),
   z.strictObject({kind:z.literal("remove"), ...edit, sku:skuSchema}),
   z.strictObject({kind:z.literal("clear"), ...edit}),
   z.strictObject({kind:z.literal("touch"), key}),
@@ -23,7 +23,7 @@ export const commandSchema = z.discriminatedUnion("kind", [
 export type Command = z.infer<typeof commandSchema>;
 export type Selection = Pick<z.infer<typeof addBody>,"sku"|"seenPrice"|"seenVariantRevision">;
 export type CartLine = {
-  productId:string; sku:string; name:string; category:string; option:string;
+  productId:string; model?:string; sku:string; name:string; category:string; option:string;
   image:string|null; alt:string|null; quantity:number; stock:number; available:boolean;
   unitPrice:string; previousPrice:string|null; variantRevision:string;
   lineTotal:string; included:boolean; warnings:string[];

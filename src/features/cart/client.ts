@@ -50,7 +50,10 @@ function submit({command,csrf}:Pending) {
     method=command.kind==="add" ? "POST" : "PATCH";
     body={quantity:command.quantity,seenPrice:command.seenPrice,seenVariantRevision:command.seenVariantRevision};
     if (command.kind==="add") body.sku=command.sku;
-    else path+="/"+command.sku;
+    else {
+      path+="/"+command.sku;
+      if(command.replaceWith) body.replaceWith=command.replaceWith;
+    }
   }
   return request<Mutation>(path,{method,headers,body:JSON.stringify(body)});
 }

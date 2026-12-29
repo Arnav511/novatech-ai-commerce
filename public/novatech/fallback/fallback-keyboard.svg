@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" fill="none">
+ <defs>
+  <linearGradient id="nt-keyboard-line" gradientUnits="userSpaceOnUse" x1="6" y1="17" x2="55" y2="49">
+   <stop stop-color="#87e8ff"/><stop offset=".39" stop-color="#e0f2ff"/><stop offset=".73" stop-color="#c4caff"/><stop offset="1" stop-color="#dcb5ff"/>
+  </linearGradient>
+  <linearGradient id="nt-keyboard-face" gradientUnits="userSpaceOnUse" x1="18" y1="8" x2="45" y2="56">
+   <stop stop-color="#325992"/><stop offset=".44" stop-color="#1c3262"/><stop offset="1" stop-color="#2c2155"/>
+  </linearGradient>
+ </defs>
+ <g fill="url(#nt-keyboard-face)" stroke="url(#nt-keyboard-line)" stroke-width="2.85" stroke-linecap="round" stroke-linejoin="round">
+ <rect x="3" y="15.3" width="58" height="33.4" rx="5.3"/>
+<path d="M10.5 23h43m-43 8h43" stroke-width="3.25" stroke-dasharray="1.35 6.97" fill="none"/>
+<path d="M11 39.8h3m6.2 0h23.6m6.2 0h3" fill="none" stroke-width="3.1"/>
+ </g>
+</svg>

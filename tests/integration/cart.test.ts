@@ -153,3 +153,18 @@ test("G3 stale price, excess stock, corrections and retirement preserve the line
     expect(removed.cart.count).toBe(0);
   } finally {await publish(db,six);}
 });
+
+test("G1 G3 exact colour changes are atomic, versioned and replayable",async()=>{
+  const {token}=await create();
+  await service.mutate(token,await add());
+  const replace=async(target:string)=>({...await add(target,"1"),kind:"set" as const,sku:"KB-BLUE",replaceWith:target});
+  await expect(service.mutate(token,await replace("MS-DESK"))).rejects.toMatchObject({status:422});
+  await expect(service.mutate(token,await replace("KB-RED"))).rejects.toMatchObject({status:422});
+  const black=await replace("KB-BLACK");
+  await expect(service.mutate(token,{...black,seenPrice:"0.01"})).rejects.toMatchObject({status:409});
+  expect((await service.read(token)).lines.map(l=>l.sku)).toEqual(["KB-BLUE"]);
+  const result=await service.mutate(token,black);
+  expect(result.cart.lines.map(l=>l.sku)).toEqual(["KB-BLACK"]);
+  expect((await service.mutate(token,black)).replayed).toBe(true);
+  expect((await service.read(token)).count).toBe(1);
+});
